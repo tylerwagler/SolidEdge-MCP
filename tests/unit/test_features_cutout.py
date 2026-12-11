@@ -829,13 +829,15 @@ class TestCreateHelixFromToThinWall:
         result = feature_mgr.create_helix_from_to_thin_wall(1, 2, 0.005, 0.001)
         assert result["status"] == "created"
         assert result["type"] == "helix_from_to_thin_wall"
-        # AddFromToWithThinWall(HelixAxis, AxisStart, NumCrossSections,
-        #   CrossSectionArray, ProfileSide, Height, Pitch, NumberOfTurns,
-        #   HelixDir, FromPlane, ToPlane, ThinWall, AddEndCaps,
-        #   RemoveInsideMaterial, Thickness, ThicknessSide)
-        assert model.HelixProtrusions.AddFromToWithThinWall.call_count == 1
-        args = model.HelixProtrusions.AddFromToWithThinWall.call_args[0]
-        assert len(args) == 16
+        # There is no HelixProtrusions.AddFromToWithThinWall in the type
+        # library. The real route is the plain 11-argument AddFromTo
+        # (HelixAxis, AxisStart, NumCrossSections, CrossSectionArray,
+        # ProfileSide, Height, Pitch, NumberOfTurns, HelixDir, FromPlane,
+        # ToPlane) followed by Model.Thinwalls.Add(ThicknessSide igInside=4,
+        # thickness).
+        assert model.HelixProtrusions.AddFromTo.call_count == 1
+        args = model.HelixProtrusions.AddFromTo.call_args[0]
+        assert len(args) == 11
         assert args[0] is refaxis
         assert args[1] == 29  # igStart
         assert args[2] == 1
@@ -843,19 +845,15 @@ class TestCreateHelixFromToThinWall:
         # VARIANT(VT_ARRAY | VT_DISPATCH, ...) wrapper is rejected.
         assert args[3] == [profile]
         assert args[4:] == (
-            2,
-            0.0,
-            0.005,
-            0.0,
-            2,
+            2,  # ProfileSide igRight
+            0.0,  # Height (driven by the planes)
+            0.005,  # Pitch
+            0.0,  # NumberOfTurns (driven by the planes)
+            2,  # HelixDir igRight
             from_plane,
             to_plane,
-            True,
-            False,
-            True,
-            0.001,
-            4,  # igInside
         )
+        model.Thinwalls.Add.assert_called_once_with(4, 0.001)
 
     def test_no_profile(self, feature_mgr, managers):
         _, sketch_mgr, _, _, _, _ = managers
@@ -1199,13 +1197,18 @@ class TestCreateHelixFromToSyncThinWall:
         doc.RefPlanes = ref_planes
         helix = MagicMock()
         helix.Name = "HelixSyncTW1"
-        model.HelixProtrusions.AddFromToSyncWithThinWall.return_value = helix
+        model.HelixProtrusions.AddFromToSync.return_value = helix
 
         result = feature_mgr.create_helix_from_to_sync_thin_wall(4, 5, 0.01, 0.001)
         assert result["status"] == "created"
         assert result["type"] == "helix_from_to_sync_thin_wall"
         assert result["wall_thickness"] == 0.001
-        model.HelixProtrusions.AddFromToSyncWithThinWall.assert_called_once()
+        # There is no HelixProtrusions.AddFromToSyncWithThinWall in the type
+        # library: the eleven-argument AddFromToSync is called, then the thin
+        # wall is added as a separate feature via Model.Thinwalls.Add.
+        model.HelixProtrusions.AddFromToSync.assert_called_once()
+        assert len(model.HelixProtrusions.AddFromToSync.call_args[0]) == 11
+        model.Thinwalls.Add.assert_called_once_with(4, 0.001)
 
     def test_no_profile(self, feature_mgr, managers):
         _, sketch_mgr, _, _, _, _ = managers

@@ -1,36 +1,37 @@
 # Solid Edge MCP Server
 
-AI-assisted CAD through the [Model Context Protocol](https://modelcontextprotocol.io). Create, analyze, modify, and export Solid Edge models from Claude or any MCP client.
+通过 [Model Context Protocol](https://modelcontextprotocol.io) 实现 AI 辅助 CAD。可从 Claude 或任意 MCP 客户端创建、分析、修改和导出 Solid Edge 模型。
 
-**119 tools** · **53 resources + 2 guides** · **4 prompts** · Windows only (COM automation) · MIT
+**119 个工具** · **53 个资源 + 2 个指南** · **4 个提示词** · 仅支持 Windows（COM 自动化）· MIT
 
-## What it does
+## 功能
 
-- **Connect** to a running Solid Edge, or start one
-- **Documents**: create, open, save, close parts, sheet metal, assemblies, drafts
-- **Sketch** 2D profiles: lines, circles, arcs, rectangles, polygons, splines, constraints
-- **Features**: extrude, revolve, sweep, loft, helix, cutouts, holes, rounds, chamfers, patterns, ref planes, surfaces, sheet metal
-- **Assemblies**: place components, relations, transforms, BOM, interference
-- **Drafts**: drawing views, annotations, dimensions, parts lists
-- **Query**: geometry, mass properties, feature tree, variables, materials
-- **Export**: STEP, STL, IGES, JT, Parasolid, PDF, DXF, images
+- **连接**：连接到运行中的 Solid Edge，或启动 Solid Edge
+- **文档**：创建、打开、保存和关闭零件、钣金、装配和工程图
+- **草图**：二维轮廓，包括直线、圆、圆弧、矩形、多边形、样条及约束
+- **特征**：拉伸、旋转、扫描、放样、螺旋、切除、孔、圆角、倒角、阵列、参考平面、曲面、钣金
+- **装配**：放置组件、关系、变换、BOM 和干涉检查
+- **工程图**：工程图视图、标注、尺寸和零件清单
+- **查询**：几何、质量属性、特征树、变量和材料
+- **导出**：STEP、STL、IGES、JT、Parasolid、PDF、DXF 和图像
 
-## How much of it works
+## 工作覆盖情况
 
-Every number here is measured, and [`reference/VERIFICATION_STATUS.md`](reference/VERIFICATION_STATUS.md) carries the commands that regenerate it.
+此处的每个数字都经过实际测量，[`reference/VERIFICATION_STATUS.md`](reference/VERIFICATION_STATUS.md) 中包含重新生成这些数据的命令。
 
-- **164 of the 213 `create_*` backend methods verify their own result.** The body's face count and volume, or the COM collection the feature lands in, must change; otherwise the call reports an error instead of `status: "created"`. A call that succeeds and builds nothing was this server's defining bug, and it can no longer pass silently.
-- **The other 49 refuse before touching COM**, returning `unsupported: True` with the evidence: a Solid Edge defect, a call that crashes the process, or an object only the UI can select. Each is listed with its evidence in the status document. The largest groups are swept and lofted surfaces, threads on an existing cylinder, ordered flanges and louvers, contour flanges, blends, wires, and assembly patterns and mirrors.
-- **Every tool has been driven against a real Solid Edge.** `scripts/live_sweep.py` records the outcome of all 119 in [`reference/LIVE_SWEEP.md`](reference/LIVE_SWEEP.md): 116 OK, 16 honest refusals and 2 deliberate error probes across 134 cases on Solid Edge 2026.
-- 80 integration tests pin the fixes and a known-answer box; the unit tests cover shape, not truth.
+- **213 个 `create_*` 后端方法中有 164 个会自行验证结果。** 检查实体的面数和体积，或特征所在的 COM 集合是否发生变化；否则调用会报告错误，而不是 `status: "created"`。成功调用却没有创建任何几何曾是本服务器的核心缺陷，现在不会再被默默忽略。
+- **另外 49 个方法会在访问 COM 前拒绝执行**，并返回包含证据的 `unsupported: True`：可能是 Solid Edge 缺陷、会导致进程崩溃的调用，或只能由用户界面选择的对象。状态文档列出了每一项及其证据。主要包括扫描曲面和放样曲面、现有圆柱上的螺纹、顺序法兰和百叶窗、轮廓法兰、圆角、导线，以及装配阵列和镜像。
+- **所有工具都已在真实 Solid Edge 上运行验证。** `scripts/live_sweep.py` 会记录全部 119 个工具在 [`reference/LIVE_SWEEP.md`](reference/LIVE_SWEEP.md) 中的结果：Solid Edge 2026 的 134 个案例中，116 个通过、16 个诚实拒绝、2 个为故意错误探测。
+- 80 个集成测试固定了修复和已知答案零件；单元测试侧重结构形状，而非几何真值。
+- **全部 COM 调用已对照 Siemens SDK 文档交叉校验**（2026-12-11）：21 项类型库中不存在的假 API 已定论并改为真实实现路径（薄壁 `Thinwalls` 后置、`AddCopiedPart`、`AddParallelByDistance` 半距中平面、`DrawingView.Configuration` 等），详见 `CHANGELOG.md`。
 
-## Requirements
+## 系统要求
 
 - Windows 10/11
-- Solid Edge installed, licensed, and launched at least once (registers the COM server). Developed against Solid Edge 2025/2026.
-- Python 3.11+ and [uv](https://docs.astral.sh/uv/)
+- 已安装并取得许可证的 Solid Edge，并至少启动过一次（以注册 COM 服务器）。已针对 Solid Edge 2025/2026 开发。
+- Python 3.11+ 和 [uv](https://docs.astral.sh/uv/)
 
-## Install
+## 安装
 
 ```bash
 git clone https://github.com/tylerwagler/SolidEdge-MCP
@@ -38,13 +39,13 @@ cd SolidEdge-MCP
 uv sync --all-extras
 ```
 
-## Configure your client
+## 配置客户端
 
-**Claude Code**: copy [`examples/claude_code.mcp.json`](examples/claude_code.mcp.json) to `.mcp.json` in your project (or run `claude mcp add solidedge -- uv --directory C:/path/to/SolidEdge-MCP run solidedge-mcp`).
+**Claude Code**：将 [`examples/claude_code.mcp.json`](examples/claude_code.mcp.json) 复制到项目中的 `.mcp.json`（或运行 `claude mcp add solidedge -- uv --directory C:/path/to/SolidEdge-MCP run solidedge-mcp`）。
 
-**Claude Desktop**: merge [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json) into your `claude_desktop_config.json`.
+**Claude Desktop**：将 [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json) 合并到 `claude_desktop_config.json`。
 
-Both examples use:
+两个示例均使用：
 
 ```json
 {
@@ -57,35 +58,35 @@ Both examples use:
 }
 ```
 
-Restart the client, then ask it to connect to Solid Edge.
+重启客户端，然后请求它连接到 Solid Edge。
 
-### Environment variables
+### 环境变量
 
-| Variable | Effect |
+| 变量 | 作用 |
 |---|---|
-| `SOLIDEDGE_MCP_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` (default), `ERROR`. Logs go to stderr. |
-| `SOLIDEDGE_MCP_DEBUG` | `1` forces DEBUG logging and includes Python tracebacks in error results. |
+| `SOLIDEDGE_MCP_LOG_LEVEL` | `DEBUG`、`INFO`、`WARNING`（默认）或 `ERROR`。日志写入 stderr。 |
+| `SOLIDEDGE_MCP_DEBUG` | 值为 `1` 时强制启用 DEBUG 日志，并在错误结果中包含 Python 回溯信息。 |
 
-### Troubleshooting
+### 故障排查
 
-- **Server does not start**: run `uv --directory C:/path/to/SolidEdge-MCP run solidedge-mcp` in a terminal and read stderr.
-- **"Not connected"**: call `manage_connection(action="connect")` first. If Solid Edge was restarted, call it again; the server drops the dead connection and reattaches.
-- **COM error 0x80070005 (E_ACCESSDENIED)** on assembly pattern/mirror: those APIs are blocked for automation in Solid Edge 2025/2026. Pattern at part level instead.
-- **Feature "created" but nothing visible**: the server verifies geometry after every material-changing feature and reports an error when nothing changed. Check the sketch is closed and on the plane you expect.
+- **服务器无法启动**：在终端运行 `uv --directory C:/path/to/SolidEdge-MCP run solidedge-mcp` 并查看 stderr。
+- **“未连接”**：先调用 `manage_connection(action="connect")`。如果 Solid Edge 已重启，再次调用该方法；服务器会丢弃失效连接并重新附加。
+- **装配阵列/镜像出现 COM 错误 0x80070005 (E_ACCESSDENIED)**：Solid Edge 2025/2026 会阻止这些 API 的自动化。请改用零件级阵列。
+- **特征显示“已创建”但不可见**：服务器会在每个会改变实体的特征后验证几何，并在未发生变化时报告错误。请检查草图是否闭合以及草图所在平面是否正确。
 
-## Conventions the LLM sees
+## LLM 可见的约定
 
-The server publishes these in its MCP `instructions` and in two resources, `solidedge://guide/workflows` and `solidedge://guide/conventions`:
+服务器通过 MCP `instructions` 以及两个资源发布这些约定：`solidedge://guide/workflows` 和 `solidedge://guide/conventions`：
 
-- Lengths in **meters**, angles in **degrees**
-- Reference planes are **1-based**: 1=Top (XY), 2=Right (YZ), 3=Front (XZ)
-- Faces, edges, features, components are **0-based**
-- Every result is a dict; `{"error": ...}` means failure. COM failures carry `hresult`.
-- Solids need a closed sketch: `create_sketch → draw_* → close_sketch → create_extrude`
+- 长度单位为**米**，角度单位为**度**
+- 参考平面采用**从 1 开始的索引**：1=Top (XY)，2=Right (YZ)，3=Front (XZ)
+- 面、边、特征和组件采用**从 0 开始的索引**
+- 每个结果都是字典；`{"error": ...}` 表示失败。COM 失败会携带 `hresult`。
+- 实体需要闭合草图：`create_sketch → draw_* → close_sketch → create_extrude`
 
-Tools carry MCP annotations (`readOnlyHint`, `destructiveHint`) and tags (`part`, `assembly`, `draft`, `sheet_metal`, `query`, `export`, `app`, `document`, `sketch`, `diagnostics`) so clients can filter the manifest.
+工具带有 MCP 注解（`read_only_hint`、`destructive_hint`）和标签（`part`、`assembly`、`draft`、`sheet_metal`、`query`、`export`、`app`、`document`、`sketch`、`diagnostics`），供客户端筛选工具清单。
 
-## Architecture
+## 架构
 
 ```
 src/solidedge_mcp/
@@ -110,9 +111,9 @@ src/solidedge_mcp/
     └── constants.py   # Solid Edge enum values
 ```
 
-Every tool and resource is marshalled onto one COM worker thread (`CoInitializeEx` STA), because FastMCP otherwise runs synchronous tools on a thread pool and COM proxies are apartment-bound.
+每个工具和资源都会被调度到同一个 COM 工作线程（`CoInitializeEx` STA），因为 FastMCP 否则会在线程池中运行同步工具，而 COM 代理受线程单元限制。
 
-## Development
+## 开发
 
 ```bash
 uv sync --all-extras
@@ -123,11 +124,11 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy src/
 ```
 
-CI runs lint, format, type check, and unit tests on `windows-latest` for pushes to `master` and every pull request. That is a weak gate: the COM audits skip when the gitignored type-library dump is absent, and no runner has Solid Edge, so the audits, `pytest -m integration` and `scripts/live_sweep.py` run only on a machine that does. Run them before tagging a release.
+CI 会在 `windows-latest` 上对推送到 `master` 的提交及每个拉取请求运行 lint、格式检查、类型检查和单元测试。这是一个较弱的门禁：当被 gitignore 的类型库转储文件不存在时，COM 审计会跳过，而且 CI 运行器通常没有 Solid Edge，因此审计、`pytest -m integration` 和 `scripts/live_sweep.py` 只能在具备 Solid Edge 的机器上运行。发布标签前请运行这些检查。
 
-### COM conformance
+### COM 一致性
 
-Unit tests mock COM with objects that answer to any attribute, so a misspelled member or a wrong argument count passes them and only fails against real Solid Edge. Six checks close that gap using the scraped type libraries, and four more need none:
+单元测试使用能响应任意属性的对象模拟 COM，因此拼写错误的成员或错误的参数数量可能通过测试，只有在真实 Solid Edge 上才会失败。六项检查使用抓取的类型库弥补这一缺口，另外四项无需类型库：
 
 ```bash
 uv run python scripts/audit_com_signatures.py --by-file
@@ -140,14 +141,14 @@ uv run python scripts/audit_com_enum_args.py
 uv run python scripts/audit_dead_params.py
 ```
 
-`tests/unit/test_constants_typelib.py` verifies every COM enum value in `constants.py`. `tests/unit/test_com_members.py` fails on any COM member name absent from the type libraries. `tests/unit/test_com_receivers.py` goes further: it infers what each receiver is by following declared types and fails when a member is read off an interface that does not have it, which is invisible to a name check when the name is real somewhere else. `tests/unit/test_com_writes.py` covers the other direction: a write to a member that is a method, or to a property the type library marks read-only. Solid Edge answers "Property 'Item.X' can not be set." and a try/except around it turns the dead feature into a reported success. All skip when the dump is missing, so a fresh clone and CI stay green.
+`tests/unit/test_constants_typelib.py` 会验证 `constants.py` 中的每个 COM 枚举值。`tests/unit/test_com_members.py` 会拒绝任何类型库中不存在的 COM 成员名。`tests/unit/test_com_receivers.py` 更进一步：它根据声明类型推断每个接收器，并在成员从不包含该成员的接口读取时失败；如果该成员名在别处确实存在，这种问题无法由名称检查发现。`tests/unit/test_com_writes.py` 检查相反方向：写入方法成员，或写入类型库标记为只读的属性。Solid Edge 会回答 `"Property 'Item.X' can not be set."`，而周围的 try/except 会把失效特征伪装成成功结果。转储文件缺失时这些检查都会跳过，因此全新克隆和 CI 仍能保持通过。
 
-Four checks need no type library. `tests/unit/test_reported_writes.py` fails when a COM write is swallowed by a suppress and the value is then reported as applied -- the shape behind most of the silent no-ops found in this codebase, from text heights that never changed to a variable rename that reported "not found". `tests/unit/test_com_hasattr.py` fails on `hasattr` used to test what a COM proxy can do: the probe reads False both for a member that is absent and for one whose getter raised, which is how every layer call came to refuse draft documents, whose layers live on the sheet rather than the document. `tests/unit/test_manager_mro.py` fails when two mixins define the same method on a manager, which leaves one of them unreachable.
+另外四项检查不需要类型库。`tests/unit/test_reported_writes.py` 会在 COM 写入被 suppress 吞掉、随后却报告已应用时失败；这正是代码库中大多数静默空操作的模式，从始终未变化的文本高度，到报告“未找到”的变量重命名。`tests/unit/test_com_hasattr.py` 会拒绝使用 `hasattr` 棢测 COM 代理能力的写法：该探针对不存在的成员和 getter 抛错的成员都会返回 False，这曾导致所有层级调用都将工程图文档拒绝为不支持，因为其图层位于 sheet 而不是 document。`tests/unit/test_manager_mro.py` 会在两个 mixin 为同一管理器定义同名方法时失败，因为其中一个方法将无法访问。
 
-`tests/unit/test_dead_params.py` fails when a parameter is declared and never read, in a tool or a backend method. Nothing downstream can catch that: Solid Edge is never told the value, so it has nothing to reject, and the call returns a cheerful success. Three shipped that way -- a component position that always placed at the origin, a table position Solid Edge chose for itself, and a revolve axis setting nothing consulted. A parameter that genuinely has nowhere to go says so with `del <param>`.
+`tests/unit/test_dead_params.py` 会在工具或后端方法的参数已声明却从未读取时失败。下游无法发现此问题：Solid Edge 永远不会收到该值，因此没有任何内容可拒绝，调用最终会返回看似成功的结果。曾经有三个参数以这种方式发布：组件位置始终落在原点、零件清单位置由 Solid Edge 自行选择，以及旋转轴设置从未实际使用。真正无处使用的参数会用 `del <param>` 明确说明，审计因此会将其视为有意处理。
 
-`scripts/scrape_typelibs.py` regenerates `reference/typelib_dump.json` (gitignored, ~20 MB) from the installed Solid Edge type libraries. `reference/typelib_summary.md` is the committed digest. `scripts/manual/` holds hand-run COM experiments; they are not tests.
+`scripts/scrape_typelibs.py` 从已安装的 Solid Edge 类型库重新生成 `reference/typelib_dump.json`（被 gitignore，约 20 MB）。`reference/typelib_summary.md` 是提交到仓库的摘要。`scripts/manual/` 保存手动运行的 COM 实验；它们不是测试。
 
-## License
+## 许可证
 
 MIT

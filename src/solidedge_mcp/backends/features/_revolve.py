@@ -155,12 +155,15 @@ class RevolveMixin:
         """
         Create a thin-walled revolve feature.
 
-        Type library: Models.AddRevolvedProtrusionWithThinWall(NumberOfProfiles,
-        ProfileArray, RefAxis, ProfileSide, ExtentType1, ExtentSide1,
-        FiniteAngle1, KeyPointOrTangentFace1, KeyPointFlags1, ExtentType2,
-        ExtentSide2, FiniteAngle2, KeyPointOrTangentFace2, KeyPointFlags2,
-        ThinWall, AddEndCaps, RemoveInsideMaterial, Thickness, ThicknessSide) --
-        nineteen required arguments. Only the first extent is used.
+        Type library: there is no Models.AddRevolvedProtrusionWithThinWall.
+        Models.AddRevolvedProtrusion takes fourteen required arguments
+        (NumberOfProfiles, ProfileArray, RefAxis, ProfileSide, ExtentType1,
+        ExtentSide1, FiniteAngle1, KeyPointOrTangentFace1, KeyPointFlags1,
+        ExtentType2, ExtentSide2, FiniteAngle2, KeyPointOrTangentFace2,
+        KeyPointFlags2) and has no thin-wall parameters. The thin wall is
+        added afterwards as a separate feature via
+        Model.Thinwalls.Add(ThicknessSide, CommonThickness). Only the first
+        extent is used.
 
         Requires an axis of revolution to be set in the sketch before closing.
 
@@ -192,7 +195,7 @@ class RevolveMixin:
 
             angle_rad = math.radians(angle)
 
-            models.AddRevolvedProtrusionWithThinWall(
+            model = models.AddRevolvedProtrusion(
                 1,  # NumberOfProfiles
                 (profile,),  # ProfileArray
                 refaxis,  # RefAxis
@@ -207,11 +210,12 @@ class RevolveMixin:
                 0.0,  # FiniteAngle2
                 None,  # KeyPointOrTangentFace2
                 KeyPointExtentConstants.igTangentNormal,  # KeyPointFlags2
-                True,  # ThinWall
-                False,  # AddEndCaps
-                True,  # RemoveInsideMaterial
-                wall_thickness,  # Thickness
+            )
+
+            # Thin wall as a separate feature (see the docstring above).
+            thinwall = model.Thinwalls.Add(
                 ThicknessSideConstants.igInside,  # ThicknessSide
+                wall_thickness,  # CommonThickness
             )
 
             return {

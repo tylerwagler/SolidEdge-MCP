@@ -77,9 +77,11 @@ UNVERIFIED: frozenset[str] = frozenset(
         # a drawing view became SetOrigin / GetOrigin; DisplayMode became
         # Shading and Defaults_ShowHiddenEdges;
         # AddAssemblyViewWithConfiguration became a seventh argument to
-        # AddAssemblyView; AddPartViewWithConfiguration became
-        # AddPartViewByConfiguration; and DraftPrintUtility.PrintAllSheets
-        # became AddDocument / AddSheet.
+        # AddAssemblyView; neither AddPartViewWithConfiguration nor
+        # AddPartViewByConfiguration exists in draft.tlb at all - the
+        # configuration is applied afterwards through the
+        # DrawingView.Configuration string property; and
+        # DraftPrintUtility.PrintAllSheets became AddDocument / AddSheet.
         # And: MoveAfter/MoveBefore became Feature.Reorder(target,
         # InsertBefore); ConvertToType became ConvertToCutout /
         # ConvertToProtrusion; Body.SurfaceArea became the sum of

@@ -83,6 +83,11 @@ def mock_mgr(monkeypatch):
     mgr = MagicMock()
     for mod in _FEATURE_SUBMODULES:
         monkeypatch.setattr(f"{mod}.feature_manager", mgr)
+    # Bypass path validation so tests with dummy file paths still pass
+    monkeypatch.setattr(
+        "solidedge_mcp.tools.features._misc.validate_path",
+        lambda p, **kw: (p, None),
+    )
     return mgr
 
 
@@ -1281,6 +1286,17 @@ class TestAddBody:
         add_body(method="feature", import_file_path="C:/parts/insert.x_t")
         mock_mgr.add_body_feature.assert_called_once_with(import_file_name="C:/parts/insert.x_t")
 
+    def test_feature_rejects_missing_path(self, mock_mgr, monkeypatch):
+        """validate_path(must_exist=True) failures never reach the backend."""
+        monkeypatch.setattr(
+            "solidedge_mcp.tools.features._misc.validate_path",
+            lambda p, **kw: (p, {"error": f"Path does not exist: {p}"}),
+        )
+        result = add_body(method="feature", import_file_path="C:/nope/insert.x_t")
+        assert "error" in result
+        assert "does not exist" in result["error"]
+        mock_mgr.add_body_feature.assert_not_called()
+
     def test_construction_passes_index(self, mock_mgr):
         mock_mgr.add_by_construction.return_value = {"status": "ok"}
         add_body(method="construction", construction_index=2)
@@ -1618,17 +1634,17 @@ class TestRegistration:
         for name, kwargs in registered.items():
             ann = kwargs["annotations"]
             assert set(ann) == {
-                "readOnlyHint",
-                "destructiveHint",
-                "idempotentHint",
-                "openWorldHint",
+                "read_only_hint",
+                "destructive_hint",
+                "idempotent_hint",
+                "open_world_hint",
             }, name
-            assert ann["openWorldHint"] is False, name
+            assert ann["open_world_hint"] is False, name
             # Every feature tool mutates the model.
-            assert ann["readOnlyHint"] is False, name
+            assert ann["read_only_hint"] is False, name
 
     def test_geometry_removing_tools_are_destructive(self, registered):
-        destructive = {n for n, kw in registered.items() if kw["annotations"]["destructiveHint"]}
+        destructive = {n for n, kw in registered.items() if kw["annotations"]["destructive_hint"]}
         assert destructive == {"manage_feature", "delete_topology"}
 
 

@@ -162,13 +162,32 @@ class TestRefPlaneBy3Points:
 
 
 class TestRefPlaneMidPlane:
+    """No RefPlanes.AddMidPlane exists in the type library; the mid-plane is
+    computed from GetRootPoint/GetNormal and placed with AddParallelByDistance
+    at half the signed spacing."""
+
+    @staticmethod
+    def _planes(ref_planes, p1, n1, p2, n2):
+        plane1 = MagicMock()
+        plane2 = MagicMock()
+        plane1.GetRootPoint.return_value = p1
+        plane1.GetNormal.return_value = n1
+        plane2.GetRootPoint.return_value = p2
+        plane2.GetNormal.return_value = n2
+        ref_planes.Item.side_effect = lambda i: {1: plane1, 3: plane2}[i]
+        return plane1, plane2
+
     def test_success(self, feature_mgr, managers):
         _, _, doc, _, _, _ = managers
         ref_planes = MagicMock()
         ref_planes.Count = 4
         doc.RefPlanes = ref_planes
 
-        plane = ref_planes.Item.return_value
+        # plane1 at z=0 facing +Z, plane2 at z=0.1 facing +Z: mid-plane is
+        # half the spacing on the Normal side.
+        plane1, _ = self._planes(
+            ref_planes, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.1], [0.0, 0.0, 1.0]
+        )
 
         result = feature_mgr.create_ref_plane_midplane(1, 3)
         assert result["status"] == "created"
@@ -176,9 +195,78 @@ class TestRefPlaneMidPlane:
         assert result["method"] == "mid_plane"
         assert result["plane1_index"] == 1
         assert result["plane2_index"] == 3
-        # AddMidPlane(ParentPlane, ParallelPlane, Pivot, PivotOrigin, Local,
-        # FlipNormal); no pivot is needed for a mid-plane.
-        ref_planes.AddMidPlane.assert_called_once_with(plane, plane, None, 3, False, False)
+        assert result["spacing"] == pytest.approx(0.1)
+        assert result["offset_distance"] == pytest.approx(0.05)
+        assert result["normal_side"] == "Normal"
+        assert "AddMidPlane" in result["implementation"]
+        # AddParallelByDistance(ParentPlane, Distance, NormalSide);
+        # igNormalSide = 2
+        ref_planes.AddParallelByDistance.assert_called_once_with(plane1, 0.05, 2)
+
+    def test_reverse_side(self, feature_mgr, managers):
+        _, _, doc, _, _, _ = managers
+        ref_planes = MagicMock()
+        ref_planes.Count = 4
+        doc.RefPlanes = ref_planes
+
+        # plane2 sits behind plane1's normal: half spacing on Reverse side.
+        plane1, _ = self._planes(
+            ref_planes, [0.0, 0.0, 0.1], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]
+        )
+
+        result = feature_mgr.create_ref_plane_midplane(1, 3)
+        assert result["status"] == "created"
+        assert result["normal_side"] == "Reverse"
+        assert result["offset_distance"] == pytest.approx(0.05)
+        # igReverseNormalSide = 1
+        ref_planes.AddParallelByDistance.assert_called_once_with(plane1, 0.05, 1)
+
+    def test_antiparallel_normals_still_works(self, feature_mgr, managers):
+        _, _, doc, _, _, _ = managers
+        ref_planes = MagicMock()
+        ref_planes.Count = 4
+        doc.RefPlanes = ref_planes
+
+        # Flipped plane2 normal keeps |n1 . n2| = 1, so the planes are
+        # parallel; spacing uses plane1's normal, so it stays positive.
+        plane1, _ = self._planes(
+            ref_planes, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.2], [0.0, 0.0, -1.0]
+        )
+
+        result = feature_mgr.create_ref_plane_midplane(1, 3)
+        assert result["status"] == "created"
+        assert result["offset_distance"] == pytest.approx(0.1)
+        ref_planes.AddParallelByDistance.assert_called_once_with(plane1, 0.1, 2)
+
+    def test_non_parallel_planes_error(self, feature_mgr, managers):
+        _, _, doc, _, _, _ = managers
+        ref_planes = MagicMock()
+        ref_planes.Count = 4
+        doc.RefPlanes = ref_planes
+
+        self._planes(
+            ref_planes, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.1], [0.0, 1.0, 0.0]
+        )
+
+        result = feature_mgr.create_ref_plane_midplane(1, 3)
+        assert "error" in result
+        assert "not parallel" in result["error"]
+        ref_planes.AddParallelByDistance.assert_not_called()
+
+    def test_coincident_planes_error(self, feature_mgr, managers):
+        _, _, doc, _, _, _ = managers
+        ref_planes = MagicMock()
+        ref_planes.Count = 4
+        doc.RefPlanes = ref_planes
+
+        self._planes(
+            ref_planes, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]
+        )
+
+        result = feature_mgr.create_ref_plane_midplane(1, 3)
+        assert "error" in result
+        assert "coincident" in result["error"]
+        ref_planes.AddParallelByDistance.assert_not_called()
 
     def test_invalid_plane1(self, feature_mgr, managers):
         _, _, doc, _, _, _ = managers

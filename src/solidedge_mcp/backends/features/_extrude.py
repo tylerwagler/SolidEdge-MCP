@@ -157,17 +157,16 @@ class ExtrudeMixin:
         """
         Create a thin-walled extrusion.
 
-        Type library: Models.AddExtrudedProtrusionWithThinWall takes forty
-        required arguments -- NumberOfProfiles, ProfileArray, ProfileSide, then
-        the first extent (ExtentType1, ExtentSide1, FiniteDepth1,
-        KeyPointOrTangentFace1, KeyPointFlags1, FromFaceOrRefPlane,
-        FromFaceOffsetSide, FromFaceOffsetDistance) and its treatment block
-        (TreatmentType1, TreatmentDraftSide1, TreatmentDraftAngle1,
-        TreatmentCrownType1, TreatmentCrownSide1, TreatmentCrownCurvatureSide1,
-        TreatmentCrownRadiusOrOffset1, TreatmentCrownTakeOffAngle1), the same
-        two blocks again for the second extent (ending in ToFaceOrRefPlane,
-        ToFaceOffsetSide, ToFaceOffsetDistance), and finally ThinWall,
-        AddEndCaps, RemoveInsideMaterial, Thickness, ThicknessSide.
+        Type library: there is no Models.AddExtrudedProtrusionWithThinWall.
+        A thin wall is a separate feature object: first create the solid with
+        Models.AddExtrudedProtrusion (thirty-five required arguments --
+        NumberOfProfiles, ProfileArray, ProfileSide, then two extent blocks
+        each of ExtentType, ExtentSide, FiniteDepth, KeyPointOrTangentFace,
+        KeyPointFlags, From/ToFaceOrRefPlane, offset side and distance,
+        followed by the eight treatment parameters), then add a Thinwall to
+        the returned Model through Model.Thinwalls.Add(ThicknessSide,
+        CommonThickness), where ThicknessSide is a FeaturePropertyConstants
+        member (igInside=4 / igOutside=5).
 
         Args:
             distance: Extrusion distance (meters)
@@ -194,7 +193,7 @@ class ExtrudeMixin:
             }
             dir_const = direction_map.get(direction, DirectionConstants.igRight)
 
-            models.AddExtrudedProtrusionWithThinWall(
+            model = models.AddExtrudedProtrusion(
                 1,  # NumberOfProfiles
                 (profile,),  # ProfileArray
                 dir_const,  # ProfileSide
@@ -232,12 +231,15 @@ class ExtrudeMixin:
                 TreatmentCrownCurvatureSideConstants.seTreatmentCrownCurvatureInside,
                 0.0,  # TreatmentCrownRadiusOrOffset2
                 0.0,  # TreatmentCrownTakeOffAngle2
-                True,  # ThinWall
-                False,  # AddEndCaps
-                True,  # RemoveInsideMaterial
-                wall_thickness,  # Thickness
-                ThicknessSideConstants.igInside,  # ThicknessSide
             )
+
+            # The thin wall is a separate feature: Model.Thinwalls.Add takes
+            # a FeaturePropertyConstants side plus the common thickness.
+            thinwall = model.Thinwalls.Add(
+                ThicknessSideConstants.igInside,  # ThicknessSide
+                wall_thickness,  # CommonThickness
+            )
+
 
             return {
                 "status": "created",
