@@ -522,23 +522,22 @@ class DrawingMixin:
             dvs_early = sheet.DrawingViews
             dvs = dyn.Dispatch(dvs_early._oleobj_)
 
-            # draft.tlb names this AddPartViewByConfiguration, not
-            # AddPartViewWithConfiguration, so this always raised and the
-            # configuration was silently dropped by the fallback.
+            # The draft type library has no AddPartViewByConfiguration.
+            # Configurations are applied after the view is added, through
+            # the read-write DrawingView.Configuration string property
+            # (optionally paired with DrawingView.MatchConfiguration).
+            dv = dvs.AddPartView(model_link, orient, scale, x, y, 0)
             configured = False
             if configuration:
                 try:
-                    dvs.AddPartViewByConfiguration(
-                        model_link, orient, scale, x, y, 0, configuration
-                    )
+                    dv.Configuration = configuration
                     configured = True
                 except Exception:
                     _logger.warning(
-                        "Configuration %r was rejected; adding a plain part view",
+                        "Configuration %r was rejected by the view; "
+                        "keeping the plain part view",
                         configuration,
                     )
-            if not configured:
-                dvs.AddPartView(model_link, orient, scale, x, y, 0)
 
             return {
                 "status": "added",

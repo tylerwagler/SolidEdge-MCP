@@ -820,22 +820,42 @@ class TestSetDirection2Extent:
 
 
 class TestGetThinWallOptions:
-    def test_success(self, query_mgr):
-        qm, doc = query_mgr
+    """Model.Thinwalls is the real object model; there is no
+    feature.GetThinWallOptions() in part.tlb."""
+
+    def _with_thinwall(self, doc, thickness=0.002, side=2):
         feat = MagicMock()
         feat.Name = "Extrude 1"
-        feat.GetThinWallOptions.return_value = (1, 0.002, 0.003)
-
         features = MagicMock()
         features.Count = 1
         features.Item.return_value = feat
         doc.DesignEdgebarFeatures = features
 
+        tw = MagicMock()
+        tw.Name = "Thinwall 1"
+        tw.Thickness = thickness
+        tw.ThicknessSide = side
+        thinwalls = MagicMock()
+        thinwalls.Count = 1
+        thinwalls.Item.return_value = tw
+        model = MagicMock()
+        model.Thinwalls = thinwalls
+        models = MagicMock()
+        models.Count = 1
+        models.Item.return_value = model
+        doc.Models = models
+        return feat, tw, model
+
+    def test_success(self, query_mgr):
+        qm, doc = query_mgr
+        self._with_thinwall(doc)
+
         result = qm.get_thin_wall_options("Extrude 1")
         assert result["feature_name"] == "Extrude 1"
-        assert result["wall_type"] == 1
-        assert result["thickness1"] == 0.002
-        assert result["thickness2"] == 0.003
+        assert result["thinwall_count"] == 1
+        assert result["thinwalls"][0]["name"] == "Thinwall 1"
+        assert result["thinwalls"][0]["thickness"] == 0.002
+        assert result["thinwalls"][0]["thickness_side"] == 2
 
     def test_feature_not_found(self, query_mgr):
         qm, doc = query_mgr
@@ -864,36 +884,50 @@ class TestGetThinWallOptions:
 
 
 class TestSetThinWallOptions:
-    def test_success(self, query_mgr):
-        qm, doc = query_mgr
+    """Model.Thinwalls.Add/Delete is the real path; there is no
+    feature.SetThinWallOptions() in part.tlb."""
+
+    def _model(self, doc):
         feat = MagicMock()
         feat.Name = "Extrude 1"
-
         features = MagicMock()
         features.Count = 1
         features.Item.return_value = feat
         doc.DesignEdgebarFeatures = features
+
+        tw = MagicMock()
+        tw.Name = "Thinwall 1"
+        tw.Thickness = 0.002
+        tw.ThicknessSide = 1
+        thinwalls = MagicMock()
+        thinwalls.Count = 1
+        thinwalls.Item.return_value = tw
+        thinwalls.Add.return_value = tw
+        model = MagicMock()
+        model.Thinwalls = thinwalls
+        models = MagicMock()
+        models.Count = 1
+        models.Item.return_value = model
+        doc.Models = models
+        return feat, thinwalls, model
+
+    def test_success_adds_thinwall(self, query_mgr):
+        qm, doc = query_mgr
+        _feat, thinwalls, model = self._model(doc)
 
         result = qm.set_thin_wall_options("Extrude 1", 0.002, 1)
         assert result["status"] == "updated"
         assert result["thickness"] == 0.002
         assert result["thickness_side"] == 1
         assert result["thin_wall"] is True
-        # SetThinWallOptions(ThinWall, AddEndCaps, RemoveInsideMaterial,
-        #                    Thickness, ThicknessSide)
-        feat.SetThinWallOptions.assert_called_once_with(True, False, False, 0.002, 1)
+        # Thinwalls.Add(ThicknessSide, CommonThickness)
+        thinwalls.Add.assert_called_once_with(1, 0.002)
 
     def test_flags_are_passed_through(self, query_mgr):
         qm, doc = query_mgr
-        feat = MagicMock()
-        feat.Name = "Extrude 1"
+        _feat, thinwalls, model = self._model(doc)
 
-        features = MagicMock()
-        features.Count = 1
-        features.Item.return_value = feat
-        doc.DesignEdgebarFeatures = features
-
-        qm.set_thin_wall_options(
+        result = qm.set_thin_wall_options(
             "Extrude 1",
             0.004,
             2,
@@ -901,7 +935,10 @@ class TestSetThinWallOptions:
             add_end_caps=True,
             remove_inside_material=True,
         )
-        feat.SetThinWallOptions.assert_called_once_with(False, True, True, 0.004, 2)
+        # thin_wall=False deletes existing thinwalls instead of adding.
+        assert result["thin_wall"] is False
+        thinwalls.Add.assert_not_called()
+        model.Thinwalls.Item.return_value.Delete.assert_called_once_with()
 
     def test_feature_not_found(self, query_mgr):
         qm, doc = query_mgr

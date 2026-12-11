@@ -430,19 +430,23 @@ class RefPlaneMixin:
 
     def create_ref_plane_midplane(self, plane1_index: int, plane2_index: int) -> dict[str, Any]:
         """
-        Create a reference plane midway between two existing planes.
+        Create a reference plane midway between two existing parallel planes.
 
-        Uses RefPlanes.AddMidPlane(ParentPlane, ParallelPlane, Pivot,
-        PivotOrigin, Local, FlipNormal). The mid-plane is fixed by the two
-        parent planes, so no pivot is passed (the pivot only steers the local
-        axis orientation).
+        Type library: there is no RefPlanes.AddMidPlane -- none of the
+        RefPlanes Add* methods builds a mid-plane. The mid-plane is
+        therefore computed and placed with the real
+        RefPlanes.AddParallelByDistance(ParentPlane, Distance, NormalSide,
+        [Pivot], [PivotOrigin], [Local], [FlipNormal]): each plane's own
+        GetRootPoint()/GetNormal() give the signed spacing along plane1's
+        normal, and the new plane goes parallel to plane1 at half of it,
+        on the side facing plane2.
 
         Args:
             plane1_index: Index of first plane (1=Top/XY, 2=Right/YZ, 3=Front/XZ)
             plane2_index: Index of second plane
 
         Returns:
-            Dict with status and new plane index
+            Dict with status, new plane index and the computed offset
         """
         try:
             doc = self.doc_manager.get_active_document()
@@ -456,21 +460,57 @@ class RefPlaneMixin:
             plane1 = ref_planes.Item(plane1_index)
             plane2 = ref_planes.Item(plane2_index)
 
-            ref_planes.AddMidPlane(
-                plane1,
-                plane2,
-                None,
-                ReferenceElementConstants.igPivotStart,
-                False,
-                False,
+            def _xyz(res: Any) -> list[float]:
+                # win32com hands a ByRef Double() back either as the array or
+                # wrapped in the tuple of byref returns, depending on shape.
+                if isinstance(res, tuple):
+                    res = res[-1]
+                return [float(v) for v in res[:3]]
+
+            p1 = _xyz(plane1.GetRootPoint())
+            p2 = _xyz(plane2.GetRootPoint())
+            n1 = _xyz(plane1.GetNormal())
+            n2 = _xyz(plane2.GetNormal())
+
+            # A mid-plane only exists between parallel planes: |n1 . n2| ~ 1.
+            dot_n = sum(a * b for a, b in zip(n1, n2))
+            if abs(abs(dot_n) - 1.0) > 1e-6:
+                return {
+                    "error": (
+                        f"Plane {plane1_index} and plane {plane2_index} are not "
+                        "parallel, so no mid-plane exists between them."
+                    )
+                }
+
+            # Signed spacing of plane2's root point along plane1's normal.
+            spacing = sum((b - a) * n for a, b, n in zip(p1, p2, n1))
+            if abs(spacing) < 1e-12:
+                return {
+                    "error": (
+                        f"Plane {plane1_index} and plane {plane2_index} are "
+                        "coincident, so there is no mid-plane to create."
+                    )
+                }
+
+            distance = abs(spacing) / 2.0
+            side_const = (
+                ReferenceElementConstants.igNormalSide
+                if spacing > 0
+                else ReferenceElementConstants.igReverseNormalSide
             )
+
+            ref_planes.AddParallelByDistance(plane1, distance, side_const)
 
             return {
                 "status": "created",
                 "type": "reference_plane",
                 "method": "mid_plane",
+                "implementation": "AddParallelByDistance (half spacing; no AddMidPlane in the type library)",
                 "plane1_index": plane1_index,
                 "plane2_index": plane2_index,
+                "spacing": abs(spacing),
+                "offset_distance": distance,
+                "normal_side": "Normal" if spacing > 0 else "Reverse",
                 "new_plane_index": ref_planes.Count,
             }
         except Exception as e:

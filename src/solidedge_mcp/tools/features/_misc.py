@@ -2,7 +2,7 @@
 
 from typing import Any, Literal
 
-from solidedge_mcp.backends.validation import validate_numerics
+from solidedge_mcp.backends.validation import validate_numerics, validate_path
 from solidedge_mcp.managers import feature_manager
 
 
@@ -226,8 +226,9 @@ def add_body(
 
     basic: body_type is passed to Models.AddBody ('Solid'/'Part',
     'SheetMetal', 'Construction') along with body_name (defaults to 'Body').
-    feature: import_file_path, the absolute path of the file to import the
-    body from (required). construction: construction_index, 0-based into
+    feature: import_file_path, the absolute path of an existing file to
+    import the body from (required; copied in via Models.AddCopiedPart).
+    construction: construction_index, 0-based into
     doc.Constructions. by_tag: tag. 'by_mesh' (unsupported: needs an array
     of facet vertex coordinates; import the mesh in the Solid Edge UI).
     """
@@ -237,6 +238,9 @@ def add_body(
         case "by_mesh":
             return feature_manager.add_body_by_mesh()
         case "feature":
+            import_file_path, err = validate_path(import_file_path, must_exist=True)
+            if err:
+                return err
             return feature_manager.add_body_feature(import_file_name=import_file_path)
         case "construction":
             return feature_manager.add_by_construction(construction_index=construction_index)

@@ -1697,18 +1697,23 @@ class TestAddBodyByMesh:
 class TestAddBodyFeature:
     def test_success(self, feature_mgr, managers):
         _, _, _, models, _, _ = managers
+        copied = MagicMock()
+        copied.Name = "ImportedBody"
+        models.AddCopiedPart.return_value = copied
         result = feature_mgr.add_body_feature("C:/parts/base.par")
         assert result["status"] == "created"
         assert result["import_file_name"] == "C:/parts/base.par"
-        # Models.AddBodyFeature(ImportFileName)
-        models.AddBodyFeature.assert_called_once_with("C:/parts/base.par")
+        assert result["body_name"] == "ImportedBody"
+        # Models.AddCopiedPart(FileName_) - the real Part API; there is no
+        # Models.AddBodyFeature
+        models.AddCopiedPart.assert_called_once_with("C:/parts/base.par")
 
     def test_file_name_required(self, feature_mgr, managers):
         _, _, _, models, _, _ = managers
         result = feature_mgr.add_body_feature()
         assert "error" in result
         assert "import_file_name" in result["error"]
-        models.AddBodyFeature.assert_not_called()
+        models.AddCopiedPart.assert_not_called()
 
 
 class TestAddByConstruction:

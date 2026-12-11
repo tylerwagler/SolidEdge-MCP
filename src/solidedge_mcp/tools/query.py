@@ -330,8 +330,12 @@ def edit_feature_extent(
     """Get/set extent data on the named feature. Meters; angles in degrees.
 
     set_direction1/2: extent_type + distance (finite only) + extent_side.
-    set_thin_wall: thickness + thickness_side, plus thin_wall / add_end_caps /
-    remove_inside_material. set_from_face: offset (reuses the face already on
+    get_thin_wall: reads the model-level Model.Thinwalls collection back
+    (thinwall_count + a list of {name, thickness, thickness_side}).
+    set_thin_wall: thickness + thickness_side via Model.Thinwalls.Add/Delete
+    (there is no feature.SetThinWallOptions in the type library); thin_wall
+    False removes existing thinwalls; add_end_caps / remove_inside_material are
+    accepted but not consumed. set_from_face: offset (reuses the face already on
     the feature; a feature with no from-face cannot be edited here).
     set_body_array: 0-based body_indices + multi_body_cut.
     set_to_face: offset_side + distance.

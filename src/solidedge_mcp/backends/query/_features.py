@@ -684,33 +684,48 @@ class FeatureQueryMixin:
 
     def get_thin_wall_options(self, feature_name: str) -> dict[str, Any]:
         """
-        Get thin wall options from a named feature.
+        Report the thin-wall features currently on the model.
 
-        Calls feature.GetThinWallOptions() which returns the wall type
-        and thickness values.
+        There is no feature.GetThinWallOptions() in part.tlb. A thin wall is
+        its own feature: the Model.Thinwalls collection holds Thinwall objects,
+        each with read-write Thickness and ThicknessSide properties. This reads
+        that collection back.
 
         Args:
-            feature_name: Name of the feature in the design tree
+            feature_name: Name of the feature in the design tree (reported
+                back for identification; the Thinwalls collection is per-model)
 
         Returns:
-            Dict with wall_type, thickness1, thickness2
+            Dict with thinwall_count and a list of {name, thickness,
+            thickness_side} entries
         """
         try:
             feature, doc = self._find_feature(feature_name)
             if feature is None:
                 return {"error": f"Feature '{feature_name}' not found"}
 
+            try:
+                _doc, model = self._get_first_model()
+            except Exception as e:
+                return {"error": f"Model not reachable: {e}"}
+
             result: dict[str, Any] = {"feature_name": feature_name}
             try:
-                tw_data = feature.GetThinWallOptions()
-                if isinstance(tw_data, tuple):
-                    result["wall_type"] = tw_data[0] if len(tw_data) > 0 else None
-                    result["thickness1"] = tw_data[1] if len(tw_data) > 1 else None
-                    result["thickness2"] = tw_data[2] if len(tw_data) > 2 else None
-                else:
-                    result["wall_type"] = tw_data
+                thinwalls = model.Thinwalls
+                entries = []
+                for i in range(1, com_get(thinwalls, "Count", 0) + 1):
+                    tw = thinwalls.Item(i)
+                    entries.append(
+                        {
+                            "name": com_get(tw, "Name", f"Thinwall_{i}"),
+                            "thickness": com_get(tw, "Thickness"),
+                            "thickness_side": com_get(tw, "ThicknessSide"),
+                        }
+                    )
+                result["thinwall_count"] = len(entries)
+                result["thinwalls"] = entries
             except Exception as e:
-                result["error_detail"] = f"GetThinWallOptions failed: {e}"
+                result["error_detail"] = f"Reading Model.Thinwalls failed: {e}"
 
             return result
         except Exception as e:
@@ -726,24 +741,23 @@ class FeatureQueryMixin:
         remove_inside_material: bool = False,
     ) -> dict[str, Any]:
         """
-        Set thin wall options on a named feature.
+        Add or remove a thin wall on the model.
 
-        Part.tlb <feature>.SetThinWallOptions(
-            ThinWall VT_BOOL [in], AddEndCaps VT_BOOL [in],
-            RemoveInsideMaterial VT_BOOL [in], Thickness VT_R8 [in],
-            ThicknessSide FeaturePropertyConstants [in])
-
-        All five arguments are required. The older three-argument call was
-        passing (thickness_side, thickness, 0.0) into the three leading
-        booleans, which is why it never took effect.
+        There is no feature.SetThinWallOptions() in part.tlb. The real object
+        model is Model.Thinwalls.Add(ThicknessSide, CommonThickness, ...),
+        which returns a Thinwall feature; Thinwall.Delete removes it. The
+        per-feature extent API (edit_feature_extent set_thin_wall) remains the
+        way to drive the ThinWall flag on an individual protrusion.
 
         Args:
-            feature_name: Name of the feature in the design tree
+            feature_name: Name of the feature in the design tree (validated to
+                exist; the thin wall itself is added at model level)
             thickness: Wall thickness in meters
             thickness_side: Side constant (1=Left, 2=Right, 3=Symmetric)
-            thin_wall: Enable (True) or disable (False) the thin wall
-            add_end_caps: Cap the open ends of the thin wall
-            remove_inside_material: Hollow out the interior
+            thin_wall: True adds a thinwall, False deletes existing ones
+            add_end_caps: Accepted for compatibility; Thinwalls.Add has no
+                end-cap argument
+            remove_inside_material: Accepted for compatibility; not consumed
 
         Returns:
             Dict with status
@@ -753,9 +767,27 @@ class FeatureQueryMixin:
             if feature is None:
                 return {"error": f"Feature '{feature_name}' not found"}
 
-            feature.SetThinWallOptions(
-                thin_wall, add_end_caps, remove_inside_material, thickness, thickness_side
-            )
+            try:
+                _doc, model = self._get_first_model()
+            except Exception as e:
+                return {"error": f"Model not reachable: {e}"}
+
+            if thin_wall:
+                tw = model.Thinwalls.Add(thickness_side, thickness)
+                applied = {
+                    "name": com_get(tw, "Name", None),
+                    "thickness": com_get(tw, "Thickness", thickness),
+                    "thickness_side": com_get(tw, "ThicknessSide", thickness_side),
+                }
+            else:
+                removed = 0
+                thinwalls = model.Thinwalls
+                # Delete backwards so Item indices stay valid.
+                for i in range(com_get(thinwalls, "Count", 0), 0, -1):
+                    with contextlib.suppress(Exception):
+                        thinwalls.Item(i).Delete()
+                        removed += 1
+                applied = {"removed": removed}
 
             return {
                 "status": "updated",
@@ -765,6 +797,8 @@ class FeatureQueryMixin:
                 "remove_inside_material": remove_inside_material,
                 "thickness": thickness,
                 "thickness_side": thickness_side,
+                "thinwall": applied,
+                "implementation": "Model.Thinwalls.Add/Delete (no SetThinWallOptions in part.tlb)",
             }
         except Exception as e:
             return error_result(e)

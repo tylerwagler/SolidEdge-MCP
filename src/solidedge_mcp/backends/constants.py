@@ -45,8 +45,10 @@ class ProfileValidationConstants:
     igProfileNoRefAxisIntersect = 32  # Profile must not intersect axis
     igProfileAllowNested = 8192  # Allow nested profiles
 
-    # Common combinations
-    igProfileDefault = 0  # Default (extrude)
+    # NOT type-library members: these are convenience combinations the code
+    # synthesizes from the bitfield above. ProfileValidationType has no
+    # igProfileDefault or igProfileForRevolve member in any .tlb.
+    igProfileDefault = 0  # no validation bits (0 is a legal End() argument)
     igProfileForRevolve = 17  # igProfileClosed | igProfileRefAxisRequired
 
 
@@ -597,14 +599,11 @@ class AssemblyFeaturePropertyConstants:
     igAssemblyFeatureProfileRight = 2  # igRight
     igAssemblyFeatureProfileSymmetric = 3  # igSymmetric
 
-    # Assembly feature types
-    igAssemblyFeatureExtrudedCutout = 1
-    igAssemblyFeatureRevolvedCutout = 2
-    igAssemblyFeatureHole = 3
-    igAssemblyFeatureExtrudedProtrusion = 4
-    igAssemblyFeatureRevolvedProtrusion = 5
-    igAssemblyFeatureMirror = 6
-    igAssemblyFeaturePattern = 7
+    # There is no "assembly feature type" enum: the type library splits the
+    # feature kinds into separate AssemblyFeatures* collections, each with its
+    # own Add. The previously listed igAssemblyFeatureExtrudedCutout..Pattern
+    # values (1-7) were invented and matched nothing in any .tlb; nothing ever
+    # referenced them, so they are gone.
 
 
 class PatternTypeConstants:

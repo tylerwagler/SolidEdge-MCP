@@ -284,14 +284,16 @@ class LoftSweepMixin:
         """
         Create a thin-walled loft feature between multiple profiles.
 
-        Type library: Models.AddLoftedProtrusionWithThinWall(NumSections,
+        Type library: there is no Models.AddLoftedProtrusionWithThinWall.
+        Models.AddLoftedProtrusion takes sixteen required arguments (NumSections,
         CrossSections, CrossSectionTypes, Origins, SegmentMaps, MaterialSide,
         StartExtentType, StartExtentDistance, StartSurfaceOrRefPlane,
         EndExtentType, EndExtentDistance, EndSurfaceOrRefPlane,
         StartTangentType, StartTangentMagnitude, EndTangentType,
-        EndTangentMagnitude, ThinWall, AddEndCaps, RemoveInsideMaterial,
-        Thickness, ThicknessSide, [NumGuideCurves, GuideCurves]) -- twenty-one
-        required arguments; the four wall flags around Thickness were missing.
+        EndTangentMagnitude) plus optional NumGuideCurves and GuideCurves, and
+        has no thin-wall parameters. The thin wall is added afterwards as a
+        separate feature via Model.Thinwalls.Add(ThicknessSide,
+        CommonThickness).
 
         Uses accumulated profiles from close_sketch() calls.
 
@@ -319,7 +321,7 @@ class LoftSweepMixin:
             v_profiles, v_types, v_origins = self._make_loft_variant_arrays(profiles)
             v_seg: list[Any] = []
 
-            models.AddLoftedProtrusionWithThinWall(
+            model = models.AddLoftedProtrusion(
                 len(profiles),  # NumSections
                 v_profiles,  # CrossSections
                 v_types,  # CrossSectionTypes
@@ -336,11 +338,12 @@ class LoftSweepMixin:
                 0.0,  # StartTangentMagnitude
                 ExtentTypeConstants.igNone,  # EndTangentType
                 0.0,  # EndTangentMagnitude
-                True,  # ThinWall
-                False,  # AddEndCaps
-                True,  # RemoveInsideMaterial
-                wall_thickness,  # Thickness
+            )
+
+            # Thin wall as a separate feature (see the docstring above).
+            model.Thinwalls.Add(
                 ThicknessSideConstants.igInside,  # ThicknessSide
+                wall_thickness,  # CommonThickness
             )
 
             self.sketch_manager.clear_accumulated_profiles()
@@ -359,13 +362,14 @@ class LoftSweepMixin:
         """
         Create a thin-walled sweep feature along a path.
 
-        Type library: Models.AddSweptProtrusionWithThinWall(NumCurves,
+        Type library: there is no Models.AddSweptProtrusionWithThinWall.
+        Models.AddSweptProtrusion takes fifteen required arguments (NumCurves,
         TraceCurves, TraceCurveTypes, NumSections, CrossSections,
         CrossSectionTypes, Origins, SegmentMaps, MaterialSide, StartExtentType,
         StartExtentDistance, StartSurfaceOrRefPlane, EndExtentType,
-        EndExtentDistance, EndSurfaceOrRefPlane, ThinWall, AddEndCaps,
-        RemoveInsideMaterial, Thickness, ThicknessSide) -- twenty required
-        arguments; the four wall flags around Thickness were missing.
+        EndExtentDistance, EndSurfaceOrRefPlane) and has no thin-wall
+        parameters. The thin wall is added afterwards as a separate feature
+        via Model.Thinwalls.Add(ThicknessSide, CommonThickness).
 
         Uses accumulated profiles: first is path (open), rest are cross-sections (closed).
 
@@ -406,7 +410,7 @@ class LoftSweepMixin:
             ]
             v_seg: list[Any] = []
 
-            models.AddSweptProtrusionWithThinWall(
+            model = models.AddSweptProtrusion(
                 1,  # NumCurves
                 v_paths,  # TraceCurves
                 v_path_types,  # TraceCurveTypes
@@ -422,11 +426,12 @@ class LoftSweepMixin:
                 ExtentTypeConstants.igNone,  # EndExtentType
                 0.0,  # EndExtentDistance
                 None,  # EndSurfaceOrRefPlane
-                True,  # ThinWall
-                False,  # AddEndCaps
-                True,  # RemoveInsideMaterial
-                wall_thickness,  # Thickness
+            )
+
+            # Thin wall as a separate feature (see the docstring above).
+            model.Thinwalls.Add(
                 ThicknessSideConstants.igInside,  # ThicknessSide
+                wall_thickness,  # CommonThickness
             )
 
             self.sketch_manager.clear_accumulated_profiles()
@@ -497,11 +502,14 @@ class LoftSweepMixin:
     ) -> dict[str, Any]:
         """Create thin-walled helix feature.
 
-        Type library: Models.AddFiniteBaseHelixWithThinWall(HelixAxis,
+        Type library: there is no Models.AddFiniteBaseHelixWithThinWall.
+        Models.AddFiniteBaseHelix takes nine required arguments (HelixAxis,
         AxisStart, NumCrossSections, CrossSectionArray, ProfileSide, Height,
-        Pitch, NumberOfTurns, HelixDir, ThinWall, AddEndCaps,
-        RemoveInsideMaterial, Thickness, ThicknessSide, [8 optional
-        parameters]) -- fourteen required arguments.
+        Pitch, NumberOfTurns, HelixDir) plus eight optional taper parameters,
+        and has no thin-wall parameters. The thin wall is added afterwards as a
+        separate feature via Model.Thinwalls.Add(ThicknessSide,
+        CommonThickness), where ThicknessSide is a FeaturePropertyConstants
+        member (igInside=4 / igOutside=5).
         """
         try:
             doc = self.doc_manager.get_active_document()
@@ -524,7 +532,7 @@ class LoftSweepMixin:
             # collections (Rounds.Add) do accept the VARIANT form.
             v_profiles = [profile]
 
-            models.AddFiniteBaseHelixWithThinWall(
+            model = models.AddFiniteBaseHelix(
                 refaxis,  # HelixAxis
                 AxisEndConstants.igStart,  # AxisStart
                 1,  # NumCrossSections
@@ -534,11 +542,12 @@ class LoftSweepMixin:
                 pitch,  # Pitch
                 revolutions,  # NumberOfTurns
                 DirectionConstants.igRight,  # HelixDir (right-hand)
-                True,  # ThinWall
-                False,  # AddEndCaps
-                True,  # RemoveInsideMaterial
-                wall_thickness,  # Thickness
+            )
+
+            # Thin wall as a separate feature (see the docstring above).
+            model.Thinwalls.Add(
                 ThicknessSideConstants.igInside,  # ThicknessSide
+                wall_thickness,  # CommonThickness
             )
 
             return {
@@ -556,11 +565,13 @@ class LoftSweepMixin:
     ) -> dict[str, Any]:
         """Create synchronous thin-walled helix feature.
 
-        Type library: Models.AddFiniteBaseHelixSyncWithThinWall(HelixAxis,
-        AxisStart, NumCrossSections, CrossSectionArray, ProfileSide, Height,
-        Pitch, NumberOfTurns, HelixDir, ThinWall, AddEndCaps,
-        RemoveInsideMaterial, Thickness, ThicknessSide, [8 optional
-        parameters]) -- fourteen required arguments.
+        Type library: there is no Models.AddFiniteBaseHelixSyncWithThinWall.
+        Models.AddFiniteBaseHelixSync takes the same nine required arguments as
+        AddFiniteBaseHelix (HelixAxis, AxisStart, NumCrossSections,
+        CrossSectionArray, ProfileSide, Height, Pitch, NumberOfTurns, HelixDir)
+        plus eight optional taper parameters, and has no thin-wall parameters.
+        The thin wall is added afterwards as a separate feature via
+        Model.Thinwalls.Add(ThicknessSide, CommonThickness).
         """
         try:
             doc = self.doc_manager.get_active_document()
@@ -583,7 +594,7 @@ class LoftSweepMixin:
             # collections (Rounds.Add) do accept the VARIANT form.
             v_profiles = [profile]
 
-            models.AddFiniteBaseHelixSyncWithThinWall(
+            model = models.AddFiniteBaseHelixSync(
                 refaxis,  # HelixAxis
                 AxisEndConstants.igStart,  # AxisStart
                 1,  # NumCrossSections
@@ -593,11 +604,12 @@ class LoftSweepMixin:
                 pitch,  # Pitch
                 revolutions,  # NumberOfTurns
                 DirectionConstants.igRight,  # HelixDir (right-hand)
-                True,  # ThinWall
-                False,  # AddEndCaps
-                True,  # RemoveInsideMaterial
-                wall_thickness,  # Thickness
+            )
+
+            # Thin wall as a separate feature (see the docstring above).
+            model.Thinwalls.Add(
                 ThicknessSideConstants.igInside,  # ThicknessSide
+                wall_thickness,  # CommonThickness
             )
 
             return {
@@ -709,11 +721,13 @@ class LoftSweepMixin:
         """
         Create a thin-walled helix protrusion between two reference planes.
 
-        Type library: HelixProtrusions.AddFromToWithThinWall(HelixAxis,
+        Type library: there is no HelixProtrusions.AddFromToWithThinWall.
+        HelixProtrusions.AddFromTo takes eleven required arguments (HelixAxis,
         AxisStart, NumCrossSections, CrossSectionArray, ProfileSide, Height,
-        Pitch, NumberOfTurns, HelixDir, FromPlane, ToPlane, ThinWall,
-        AddEndCaps, RemoveInsideMaterial, Thickness, ThicknessSide, [6 optional
-        taper/pitch parameters]) -- sixteen required arguments.
+        Pitch, NumberOfTurns, HelixDir, FromPlane, ToPlane) plus six optional
+        taper/pitch parameters, and has no thin-wall parameters. The thin wall
+        is added afterwards as a separate feature on the owning Model via
+        Model.Thinwalls.Add(ThicknessSide, CommonThickness).
 
         Args:
             from_plane_index: 1-based index of the starting reference plane
@@ -766,7 +780,7 @@ class LoftSweepMixin:
             v_profiles = [profile]
 
             helix = model.HelixProtrusions
-            helix.AddFromToWithThinWall(
+            helix.AddFromTo(
                 refaxis,  # HelixAxis
                 AxisEndConstants.igStart,  # AxisStart
                 1,  # NumCrossSections
@@ -778,11 +792,12 @@ class LoftSweepMixin:
                 DirectionConstants.igRight,  # HelixDir
                 from_plane,  # FromPlane
                 to_plane,  # ToPlane
-                True,  # ThinWall
-                False,  # AddEndCaps
-                True,  # RemoveInsideMaterial
-                wall_thickness,  # Thickness
+            )
+
+            # Thin wall as a separate feature (see the docstring above).
+            model.Thinwalls.Add(
                 ThicknessSideConstants.igInside,  # ThicknessSide
+                wall_thickness,  # CommonThickness
             )
 
             self.sketch_manager.clear_accumulated_profiles()
@@ -894,7 +909,11 @@ class LoftSweepMixin:
         """
         Create a synchronous thin-walled helix protrusion between two planes.
 
-        Uses HelixProtrusions.AddFromToSyncWithThinWall.
+        Type library: there is no HelixProtrusions.AddFromToSyncWithThinWall.
+        HelixProtrusions.AddFromToSync takes the same eleven required arguments
+        as AddFromTo and has no thin-wall parameters. The thin wall is added
+        afterwards as a separate feature on the owning Model via
+        Model.Thinwalls.Add(ThicknessSide, CommonThickness).
 
         Args:
             from_plane_index: 1-based index of the starting reference plane
@@ -946,23 +965,24 @@ class LoftSweepMixin:
             v_profiles = [profile]
 
             helix = model.HelixProtrusions
-            helix.AddFromToSyncWithThinWall(
+            helix.AddFromToSync(
                 refaxis,  # HelixAxis
-                DirectionConstants.igRight,  # AxisStart
+                AxisEndConstants.igStart,  # AxisStart
                 1,  # NumCrossSections
                 v_profiles,  # CrossSectionArray
                 DirectionConstants.igRight,  # ProfileSide
-                0.0,  # Height
+                0.0,  # Height (driven by the from/to planes)
                 pitch,  # Pitch
-                0.0,  # NumberOfTurns
+                0.0,  # NumberOfTurns (driven by the from/to planes)
                 DirectionConstants.igRight,  # HelixDir
                 from_plane,  # FromPlane
                 to_plane,  # ToPlane
-                True,  # ThinWall
-                False,  # AddEndCaps
-                True,  # RemoveInsideMaterial
-                wall_thickness,  # Thickness
-                DirectionConstants.igRight,  # ThicknessSide
+            )
+
+            # Thin wall as a separate feature (see the docstring above).
+            model.Thinwalls.Add(
+                ThicknessSideConstants.igInside,  # ThicknessSide
+                wall_thickness,  # CommonThickness
             )
 
             self.sketch_manager.clear_accumulated_profiles()

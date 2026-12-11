@@ -468,6 +468,9 @@ _TREATMENT_BLOCK = (44, 44, 0.0, 3, 4, 4, 0.0, 0.0)
 
 class TestCreateExtrudeThinWall:
     def test_success(self, feature_mgr, managers):
+        # The type library has no Models.AddExtrudedProtrusionWithThinWall.
+        # The real route is the plain 35-argument AddExtrudedProtrusion
+        # followed by Model.Thinwalls.Add(ThicknessSide igInside=4, thickness).
         _, _, _, models, _, profile = managers
 
         result = feature_mgr.create_extrude_thin_wall(0.05, 0.002)
@@ -482,18 +485,18 @@ class TestCreateExtrudeThinWall:
             # second extent: none
             + (44, 2, 0.0, None, 1, None, 44, 0.0)
             + _TREATMENT_BLOCK
-            # thin wall: ThinWall, AddEndCaps, RemoveInsideMaterial,
-            # Thickness, ThicknessSide
-            + (True, False, True, 0.002, 4)
         )
-        assert len(expected) == 40
-        models.AddExtrudedProtrusionWithThinWall.assert_called_once_with(*expected)
+        assert len(expected) == 35
+        models.AddExtrudedProtrusion.assert_called_once_with(*expected)
+
+        model = models.AddExtrudedProtrusion.return_value
+        model.Thinwalls.Add.assert_called_once_with(4, 0.002)
 
     def test_reverse_direction(self, feature_mgr, managers):
         _, _, _, models, _, _ = managers
         result = feature_mgr.create_extrude_thin_wall(0.05, 0.002, direction="Reverse")
         assert result["direction"] == "Reverse"
-        args = models.AddExtrudedProtrusionWithThinWall.call_args[0]
+        args = models.AddExtrudedProtrusion.call_args[0]
         assert args[2] == 1  # ProfileSide igLeft
         assert args[4] == 1  # ExtentSide1 igLeft
 
@@ -502,7 +505,7 @@ class TestCreateExtrudeThinWall:
         sketch_mgr.get_active_sketch.return_value = None
         result = feature_mgr.create_extrude_thin_wall(0.05, 0.002)
         assert "error" in result
-        models.AddExtrudedProtrusionWithThinWall.assert_not_called()
+        models.AddExtrudedProtrusion.assert_not_called()
 
 
 class TestCreateExtrudeInfinite:

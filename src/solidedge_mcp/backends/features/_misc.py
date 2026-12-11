@@ -483,7 +483,11 @@ class MiscFeaturesMixin:
         """
         Add a body feature by importing a body from a file.
 
-        Uses Models.AddBodyFeature(ImportFileName).
+        Uses Models.AddCopiedPart(FileName_). The Part API has no
+        Models.AddBodyFeature; AddCopiedPart is the documented call that
+        copies the part in the file into this document as a new body. Only
+        FileName_ is required - the scale, mirror-plane, family and
+        coordinate-system arguments keep their defaults.
 
         Args:
             import_file_name: Full path of the file to import the body from
@@ -494,7 +498,7 @@ class MiscFeaturesMixin:
         if not import_file_name:
             return {
                 "error": (
-                    "Models.AddBodyFeature(ImportFileName) needs the path of the "
+                    "Models.AddCopiedPart(FileName_) needs the path of the "
                     "file to import the body from; pass import_file_name."
                 )
             }
@@ -502,13 +506,16 @@ class MiscFeaturesMixin:
             doc = self.doc_manager.get_active_document()
             models = doc.Models
 
-            # Models.AddBodyFeature(ImportFileName: BSTR)
-            models.AddBodyFeature(import_file_name)
+            # Models.AddCopiedPart(FileName_, [XScale_, YScale_, ZScale_,
+            #   MirrorOrFlattenPlane_, Flatten_, FamilyOfPartsMember_,
+            #   CoordinateSystem_]) -> Model
+            new_model = models.AddCopiedPart(import_file_name)
 
             return {
                 "status": "created",
                 "type": "body_feature",
                 "import_file_name": import_file_name,
+                "body_name": com_get(new_model, "Name", None),
             }
         except Exception as e:
             return error_result(e)

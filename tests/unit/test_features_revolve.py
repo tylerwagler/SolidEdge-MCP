@@ -304,8 +304,10 @@ class TestCreateRevolveThinWall:
         result = feature_mgr.create_revolve_thin_wall(90.0, 0.002)
         assert result["status"] == "created"
         assert result["type"] == "revolve_thin_wall"
-        # AddRevolvedProtrusionWithThinWall: 19 required arguments
-        models.AddRevolvedProtrusionWithThinWall.assert_called_once_with(
+        # There is no Models.AddRevolvedProtrusionWithThinWall in the type
+        # library: the real route is the 14-argument AddRevolvedProtrusion
+        # followed by Model.Thinwalls.Add(ThicknessSide igInside=4, thickness).
+        models.AddRevolvedProtrusion.assert_called_once_with(
             1,
             (profile,),
             refaxis,
@@ -320,19 +322,17 @@ class TestCreateRevolveThinWall:
             0.0,  # FiniteAngle2
             None,  # KeyPointOrTangentFace2
             1,  # KeyPointFlags2
-            True,  # ThinWall
-            False,  # AddEndCaps
-            True,  # RemoveInsideMaterial
-            0.002,  # Thickness
-            4,  # ThicknessSide igInside
         )
+
+        model = models.AddRevolvedProtrusion.return_value
+        model.Thinwalls.Add.assert_called_once_with(4, 0.002)
 
     def test_no_refaxis(self, feature_mgr, managers):
         _, sketch_mgr, _, models, _, _ = managers
         sketch_mgr.get_active_refaxis.return_value = None
         result = feature_mgr.create_revolve_thin_wall(90.0, 0.002)
         assert "error" in result
-        models.AddRevolvedProtrusionWithThinWall.assert_not_called()
+        models.AddRevolvedProtrusion.assert_not_called()
 
 
 class TestCreateRevolveSync:
