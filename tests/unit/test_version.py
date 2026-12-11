@@ -24,9 +24,14 @@ def test_init_matches_pyproject():
 
 def test_changelog_leads_with_the_current_version():
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    match = re.search(r"^## (\S+)", text, re.MULTILINE)
-    assert match, "CHANGELOG.md has no '## <version>' entry"
-    assert match.group(1) == _pyproject_version()
+    headings = re.findall(r"^## (\S+)", text, re.MULTILINE)
+    assert headings, "CHANGELOG.md has no '## <version>' entry"
+    # An in-progress branch may carry an "Unreleased" section above the
+    # staged release; the first versioned heading must still match.
+    if headings[0] == "Unreleased":
+        headings = headings[1:]
+        assert headings, "CHANGELOG.md has an Unreleased section but no version"
+    assert headings[0] == _pyproject_version()
 
 
 def test_version_is_pep440():

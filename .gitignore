@@ -16,3 +16,7 @@ reference/typelib_dump.json
 
 # coverage data (uv run pytest --cov)
 .coverage
+
+# scratch files from manual verification runs
+tmp_*
+tmp_basetemp/
