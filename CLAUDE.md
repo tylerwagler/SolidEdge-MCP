@@ -1,13 +1,13 @@
 # CLAUDE.md
 
-Guidance for Claude Code when working in this repository.
+在此仓库中使用 Claude Code 时的指导。
 
-## What this is
+## 项目简介
 
-A Solid Edge MCP server: FastMCP 2.x over pywin32 COM automation. Windows only. MIT.
-Surface: 119 tools, 53 data resources + 2 guide resources, 4 prompts.
+这是一个 Solid Edge MCP 服务器：基于 pywin32 COM 自动化的 FastMCP 2.x，仅支持 Windows，采用 MIT 许可证。
+接口包括 119 个工具、53 个数据资源 + 2 个指南资源，以及 4 个提示词。
 
-## Commands
+## 命令
 
 ```bash
 uv sync --all-extras          # install (Python 3.11+, Windows)
@@ -32,13 +32,13 @@ uv run python scripts/count_verified_creators.py  # which create_* are checked, 
 uv run python scripts/scrape_typelibs.py    # regenerate the dump (needs Solid Edge)
 ```
 
-CI (`.github/workflows/ci.yml`, windows-latest) runs ruff check, ruff format --check, mypy, pytest. Keep all four green.
+CI（`.github/workflows/ci.yml`，windows-latest）运行 ruff check、ruff format --check、mypy 和 pytest。请确保四项全部通过。
 
-## Releasing
+## 发布
 
-The version lives in `pyproject.toml`, `src/solidedge_mcp/__init__.py` and the top entry of `CHANGELOG.md`; `tests/unit/test_version.py` fails when they disagree. To cut a release: bump all three, `uv lock`, run the full gate (the four CI checks, the seven audits, `pytest -m integration` and `scripts/live_sweep.py` against a live Solid Edge), re-measure `reference/VERIFICATION_STATUS.md`, commit, then `git tag -a v<version>`. Release candidates are PEP 440 (`0.1.0rc1`); tags carry a `v`.
+版本号位于 `pyproject.toml`、`src/solidedge_mcp/__init__.py` 和 `CHANGELOG.md` 顶部；三者不一致时 `tests/unit/test_version.py` 会失败。发布时应同步更新三处，运行 `uv lock`，执行完整门禁（四项 CI 棋查、七项审计、`pytest -m integration` 和针对运行中 Solid Edge 的 `scripts/live_sweep.py`），重新测量 `reference/VERIFICATION_STATUS.md`，提交后运行 `git tag -a v<version>`。候选版遵循 PEP 440（如 `0.1.0rc1`），标签保留 `v` 前缀。
 
-## Layout
+## 目录结构
 
 ```
 src/solidedge_mcp/
@@ -69,91 +69,98 @@ scripts/               scrape_typelibs.py (load-bearing); manual/ = hand-run COM
 reference/             typelib_summary.md (committed), typelib_dump.json (gitignored, regenerate)
 ```
 
-## How a tool is built
+## 工具的构建方式
 
-1. **Backend method** on the right manager mixin. Wrap COM in `try/except Exception as e: return error_result(e)`. Return `dict[str, Any]` with a `status` key on success. Never return a bare traceback.
-2. **Tool function** in `tools/<area>.py` (or `tools/features/_<family>.py`). Composite tools dispatch on a `Literal[...]` discriminator (`method`/`type`/`action`) with `match/case`; keep `case _:` returning `{"error": "Unknown ..."}`. Docstrings are LLM-facing schema text: terse, state units and index base, say which params apply to which method.
-3. **Register** in that module's `register(mcp)` via `register_tool(mcp, fn, tags={...}, read_only=..., destructive=...)`. Never call `mcp.tool()` directly; the registry wraps the call onto the COM thread and sets annotations.
-4. **Tests** in `tests/unit/test_tools_<area>.py` (dispatch, every case label) and `tests/unit/test_<backend>.py` (COM call arguments with `assert_called_once_with`, not just "returns status").
-5. Update `reference/TYPELIB_IMPLEMENTATION_MAP.md` if you add COM coverage.
+1. 在正确的管理器 mixin 上实现 **后端方法**。使用 `try/except Exception as e: return error_result(e)` 包裹 COM 调用。成功时返回带 `status` 键的 `dict[str, Any]`，不要直接返回裸回溯。
+2. 在 `tools/<area>.py`（或 `tools/features/_<family>.py`）中实现**工具函数**。复合工具使用 `Literal[...]` 判别器（`method`/`type`/`action`）和 `match/case` 分派；`case _:` 必须返回 `{"error": "Unknown ..."}`。文档字符串面向 LLM，应简洁，说明单位和索引基数，并指出哪些参数适用于哪些方法。
+3. 在该模块的 `register(mcp)` 中通过 `register_tool(mcp, fn, tags={...}, read_only=..., destructive=...)` 注册。不要直接调用 `mcp.tool()`；注册表负责将调用包装到 COM 线程并设置注解。
+4. 测试位于 `tests/unit/test_tools_<area>.py`（分派及每个 case 标签）和 `tests/unit/test_<backend>.py`（使用 `assert_called_once_with` 棋查 COM 参数，而不只是检查状态）。
+5. 如果新增 COM 覆盖，请更新 `reference/TYPELIB_IMPLEMENTATION_MAP.md`。
 
-`reference/VERIFICATION_STATUS.md` tracks the other question — not "is this API wired up" but "does it actually do what it says". Read it before deciding what to work on, and re-measure it after landing anything that changes creator coverage or the audits. It carries the commands that regenerate every number in it.
+`reference/VERIFICATION_STATUS.md` 跟踪另一个问题——不是“此 API 是否已接入”，而是“它是否确实按承诺工作”。决定要处理的任务前请先阅读此文档；若修改了创建方法覆盖范围或审计规则，也要重新测量。文档包含每个数字的重新生成命令。
 
-Count tools with `grep -rc "register_tool(" src/solidedge_mcp/tools | awk -F: '{s+=$2} END {print s}'`.
+可使用 `grep -rc "register_tool(" src/solidedge_mcp/tools | awk -F: '{s+=$2} END {print s}'` 统计工具数量。
 
-## Solid Edge / COM rules
+## Solid Edge / COM 规则
 
-- **Units**: meters and degrees at the tool boundary. Convert to radians (`math.radians`) before COM.
-- **Plane indices are 1-based**: 1=Top/XY, 2=Right/YZ, 3=Front/XZ (`RefPlanes.Item(n)`). Face/edge/feature/component indices are 0-based in tools and converted at the COM boundary.
-- **Sketch then feature**: `create_sketch → draw_* → close_sketch → create_<feature>`. `close_sketch` calls `Profile.End(igProfileClosed)` and queues the profile in `sketch_manager.accumulated_profiles`; the feature consumes it.
-- **Threading**: all COM runs on `com_thread`. Tool functions are plain sync `def`. Backend code may call other backend code freely (nested calls run inline).
-- **Never `hasattr()` a COM proxy to test capability.** Use `com_get(obj, "Member")` and test for `None`, or check `doc.Type` against `DocumentTypeConstants`. The probe is a separate `GetIDsOfNames` round trip that reads False both for a member that is absent and for one whose getter raised, so a real error becomes a silent "unsupported" -- that is how every layer call came to refuse drafts, whose layers live on `Sheet`. `tests/unit/test_com_hasattr.py` (`scripts/audit_com_hasattr.py`) pins this at zero and needs no type library.
-- **Never compare COM proxies with `==`**; compare `FullName`/`Name`.
-- **Collections are 1-based** in COM (`Item(1)`).
-- **An assembly's base planes are `AsmRefPlanes`, not `RefPlanes`.** An AssemblyDocument has no `RefPlanes` member at all; its three are `AsmRefPlanes`, same 1=Top/XY, 2=Right/YZ, 3=Front/XZ order, and `ProfileSets` works there exactly as in a part. `sketching.py: ref_planes_of(doc)` picks the right one. Reaching only for `RefPlanes` made every sketch in an assembly fail, which left all six assembly-level creators unreachable -- each consumes an accumulated profile and there was no way to make one.
-- **A property's name is not its interface's name.** `AssemblyFeatures.ExtrudedProtrusions` returns an `AssemblyFeaturesExtrudedProtrusions`, and the code called the property by the interface name. `tests/unit/test_com_members.py` cannot see this -- the name is real, just not as a property -- so it is the receiver audit that catches it, and only once the receiver resolves. Helpers returning a tuple of COM objects need an entry in `TUPLE_SEEDS` for that to happen.
-- **Assembly feature sides are `FeaturePropertyConstants`.** There is no `AssemblyFeaturePropertyConstants` enum in any library. Every side argument on `AssemblyFeatures*.Add` takes igLeft=1, igRight=2, igSymmetric=3; 0 is `igNullConstant`. Solid Edge accepts all of them without complaint and records the feature either way, so a wrong value shows up only as geometry that never changed -- the assembly cutout was passed 0 and never cut. `verifies_assembly_geometry` in `assembly/_base.py` counts occurrence body faces, because an AssemblyDocument has no `Models` and the part-level check is silently inert there.
-- **An assembly hole needs a `HoleData`.** `AssemblyFeaturesHoles.Add` with `None` for `pHoledata` records nothing and raises nothing -- the collection's Count stays 0. Build one from the assembly's own `HoleDataCollection.Add(HoleType=igRegularHole, HoleDiameter=...)`; with it the same call cuts the placed part.
-- **Assembly protrusions take no scope parts**, so there is no occurrence body for them to change; `occurrence_face_count` can only ever say "nothing happened". They are recorded -- `AssemblyFeatures.ExtrudedProtrusions.Count` grows -- and that collection is their verification signal. Cutouts and holes do take scope parts and are verified by occurrence faces.
-- **A construction surface needs no solid.** `Constructions.*Surfaces.Add` works on an empty part; a "requires a base feature" guard is a precondition Solid Edge does not have, and here it masked two calls that had always failed.
-- **`Application.ConvertByFilePath` returns without saying whether it did anything**, and can return before the writer finishes. The output file is what says a conversion happened; poll for it and report its size, or report an error.
-- **`DesignEdgebarFeatures` is not only features.** It holds the three base reference planes as well, and `RefPlane` has no `Suppress` member at all, so a part with one suppressed extrusion reads as four entries of which three cannot be suppressed. Anything that walks the tree asking a feature-only question must skip the entries that cannot answer it rather than treating a missing member as "no".
-- **SAFEARRAY marshalling is method-specific.** All of the following were verified against Solid Edge 2026, so change them only with new evidence:
-  - `[in,out] SAFEARRAY(VT_R8)*` output buffers (`Body.GetRange`, `Occurrence.GetMatrix`, the mass-property buffers): pass a **plain Python list** and read the filled values from the **return value**. A `VARIANT` wrapper, with or without `VT_BYREF`, raises `Objects for SAFEARRAYS must be sequences`. Helpers: `query/_base.py: r8_array/i4_array/bool_array`.
-  - Profile and edge arrays: `Rounds.Add` accepts `VARIANT(VT_ARRAY | VT_DISPATCH, [...])` and is integration-tested that way, but the helix APIs reject it and need a plain `[profile]`. When in doubt, a plain sequence is the safer default.
-  - A parameter the type library declares `[in] VT_R8*` that Solid Edge actually fills (`DraftDocument.GetSymbolFileOrigin`): the late-bound call returns `None` and the values are lost. Invoke it through `doc._oleobj_.InvokeTypes` with the parameters declared `(VT_BYREF | VT_R8, 3)` and read the returned tuple; see `export/_draft.py`.
-  - Enumerating `Variables.Item(i)` shows a dimension as a nameless entry; `Variables.Item("<display name>")` returns it, and `Variables.Query` finds it only with `NamedBy=seVariableNameByBoth` (ByUser sees user variables only, BySystem only dimensions and PhysicalProperties_*). Angular variables hold radians; `UnitsType` (not `Units`, which is a member of nothing) says which.
-  - pywin32 gives every parameter a positional slot, `[out]` ones included. When an out-parameter sits between ones you must supply, pass the later arguments **by keyword** using the type library's parameter names.
-- **Cutouts** use collection-level APIs (`model.ExtrudedCutouts.AddFiniteMulti`), not `Models.AddExtrudedCutout`.
-- **A loft or sweep pairs its cross-sections through the `Origins` array**, and each entry must be a point that lies on its own section. `comutil.profile_origin` takes a start point from lines and arcs and a centre from circles. A hardcoded `(0, 0)` makes Solid Edge build nothing at all -- no error, no geometry -- unless every profile happens to cross the sketch origin.
-- **3D sketch lines are drawable**: `Sketches3D.Add()` then `Lines3D.Add(x1, y1, z1, x2, y2, z2)`, in parts and assemblies (`SketchManager.draw_line_3d`, the `draw_3d_line` tool). `StructuralFrames.Add(part, n, [Line3D...], VT_EMPTY x3)` and `AddByOrientation(part, "", n, [Line3D...], VT_EMPTY x4)` run a frame along them. **The first frame in a session raises an informational "The Segments group of commands are replaced with the 3D Draw group..." dialog that `DisplayAlerts` does not suppress and that blocks the call until OK is clicked**; `backends/dialogs.py: dismiss_informational_dialog(text_prefix)` clicks OK on exactly that dialog while the call runs and nothing else. `Wires.Add` still answers E_FAIL along such a line.
-- **`SelectSet.AddAll` is a draft-sheet call.** It selects every 2D entity on the active sheet and answers E_FAIL in a part or assembly whatever the selection holds; `select_all` refuses those before the call.
-- **Assembly relations take References, not faces.** `Relations3d.AddPlanar`/`AddAxial` answer 0x80040225 to a face, a RefPlane or an AsmRefPlane handed over directly; `AssemblyDocument.CreateReference(occurrence, face_from_occurrence.OccurrenceDocument)` is the object they want (`assembly/_relations.py: _face_reference`), the planar constraining points must lie on the faces (range midpoints work), and NormalsAligned True is a mate, False an align.
-- **Search before probing.** Siemens hosts the API reference online (`https://support.industrysoftware.automation.siemens.com/trainings/se/106/api/SolidEdgePart~<Object>~<Member>.html`; the remarks are what the type library lacks -- `LoftedSurfaces.Add` says `Origins` is `0` for a circular section, `LoftedFlanges.Add` says `OriginRefs` is `0`), the community samples (`github.com/SolidEdgeCommunity/Samples`; `SheetMetal/CreateLoftedFlange` gave the shape that builds a lofted flange: `Origins` = each section's `Line2d`, `OriginRefs` = `igStart`, `igNFType` last), and the developer forum (`community.sw.siemens.com`, which renders only in a browser) settled `Threads.Add` as a decade-old defect. A day of live probing found fewer shapes than one afternoon of reading.
-- **Read a UI-made feature back before calling a creator dead.** The install's `Training` folder holds parts with beads, louvers, threads, contour and lofted flanges; every feature object reports its parameters (`Beads.Item(1).Side`, `.CrossSectionType`, `Thread.HoleData.*`, `Louver.ProfileDefiningFace`, `GetProfiles()` for the sketch plane and geometry). That is how the bead was found: `BeadSide` is `igNormalSideDummy`/`igReverseNormalSideDummy` (7/8), not igLeft/igRight, which answer E_FAIL.
-- **Slots.Add cuts along an open line** with `igRight` and a finite or through-all extent (6 -> 10 faces); `igLeft` and a closed profile record a slot that removes nothing. Its two `KeyPointFlags` take 0, which is in no member of `KeyPointExtentConstants`; the enum audit's `ALLOWED` carries that pair.
-- **Two calls that want faces or bodies this server *can* obtain**: `Splits.Add(1, [model.Body], 1, [RefPlane], 0, 0)` splits into two design bodies (the first model keeps its faces, so the check watches `Models.*.Splits`); `Models.AddThickenFeature(side, distance, n, faces)` takes `Constructions.Item(n).Body.Faces` -- the surface's own `Faces` property raises, and `Thickens.AddSync` lives on a Model a surface-only document does not have.
-- **`@verifies_geometry` watches face count and body volume.** A mirror of a box across its own face is a wider box with the same six faces; only the volume moves. The snapshot is `(models, faces, volume)`, and the volume decides when the faces are unchanged and it can be read on both sides.
-- **Known unsupported via COM (SE 2025/2026)**: `AssemblyFeaturesPatterns.Add`, `AssemblyFeaturesMirrors.Add` (E_ACCESSDENIED); shell/thin-wall (needs interactive face pick); multiple disjoint profiles in one cutout sketch; `AssemblyFeatures.Recompute` (E_FAIL whatever it is given -- use `AssemblyDocument.UpdateAll`);  the ordered `Flanges.Add*` (record a Flange that never solves: range, volume and face count unchanged after Recompute, `Status` raises) -- `Flanges.AddSync` **does build, in a document set to synchronous before its base tab** (`create_flange` routes there when the document is synchronous), and switching after an ordered tab answers E_FAIL; `ContourFlanges.AddSync` (E_INVALIDARG in that same document); `Threads.Add` on an existing cylinder (E_INVALIDARG for a boss and a hole with every HoleData; a thread has to come with its hole); `Louvers.Add` (same never-solves shape) and `Louvers.AddSync` (0x807B0086); `ContourFlanges.AddEx`/`Add` (E_FAIL on 52 open-profile placements); `Constructions.LoftedSurfaces.Add`/`Add2` and `BlueSurfs.Add` (E_INVALIDARG on every shape that builds a solid loft);  `Constructions.SweptSurfaces.Add` (**crashes the Solid Edge process** on 3 of 5 calls once a session has been through a few documents -- it builds on a fresh instance with `Origins=[element]`, `OriginRefs=keypoint`; a crash is worse than a refusal, so the tool refuses).
-- **`Documents.Add("SolidEdge.WeldmentDocument")` raises a modal.** The ProgID is registered and Solid Edge accepts it, then looks for its default weldment template; on an install without the weldment environment that file is absent and the answer is a modal "Path not found" that `DisplayAlerts` does not suppress, which hangs the server until someone clicks it. Only then does the call return `0x80030003`. `create_weldment` therefore never takes the ProgID route and requires an existing template path. A template a caller names that is not on disk is refused by every document creator before any COM call -- it used to fall through silently to the default document.
-- **Front plane quirk**: COM "Normal" on the Front plane points to world −Y. Cutout tools do not auto-swap; prefer `direction="Symmetric"` there.
-- **Exports** use `SaveCopyAs`, never `SaveAs` (which repoints the live document).
-- **Never hand Solid Edge a path that already exists.** It answers with a modal "This file exists. Do you want to overwrite it?" prompt that `DisplayAlerts` does not suppress. Solid Edge has one UI thread, so the COM call never returns, every later call queues behind it, and the client eventually reports `Connection closed` as if the server had crashed. Every write goes through `backends/validation.py: guard_overwrite(file_path, overwrite)` first, which refuses by default and deletes the file when `overwrite=True`. Any new call that writes a path needs the same guard and an `overwrite` parameter.
+- **单位**：工具边界使用米和度。访问 COM 前使用 `math.radians` 转换为弧度。
+- **平面索引采用从 1 开始**：1=Top/XY，2=Right/YZ，3=Front/XZ（`RefPlanes.Item(n)`）。工具中的面、边、特征和组件索引均从 0 开始，并在 COM 边界转换。
+- **先草图后特征**：`create_sketch → draw_* → close_sketch → create_<feature>`。`close_sketch` 调用 `Profile.End(igProfileClosed)`，并将轮廓加入 `sketch_manager.accumulated_profiles`，随后由特征使用。
+- **线程**：所有 COM 调用都运行在 `com_thread` 上。工具函数是普通同步 `def`。后端代码可以自由调用其他后端代码（嵌套调用内联执行）。
+- **不要使用 `hasattr()` 检查 COM 代理能力。** 使用 `com_get(obj, "Member")` 并检查 `None`，或将 `doc.Type` 与 `DocumentTypeConstants` 比较。该探针会执行一次独立的 `GetIDsOfNames` 往返：成员不存在或 getter 抛错时都返回 False，因此真实错误会被静默转成“不支持”。这曾让所有层级都拒绝图层位于 `Sheet` 的工程图文档。`tests/unit/test_com_hasattr.py`（`scripts/audit_com_hasattr.py`）会强制此项为零且不需要类型库。
+- **不要用 `==` 比较 COM 代理**；应比较 `FullName` 或 `Name`。
+- **COM 集合采用从 1 开始的索引**（`Item(1)`）。
+- **装配的基准平面是 `AsmRefPlanes`，不是 `RefPlanes`。** AssemblyDocument 根本没有 `RefPlanes` 成员；三个平面位于 `AsmRefPlanes`，索引顺序仍为 1=Top/XY、2=Right/YZ、3=Front/XZ，且 `ProfileSets` 在装配中的用法与零件相同。`sketching.py: ref_planes_of(doc)`负责选择正确对象。只查找 `RefPlanes` 曾导致装配中所有草图失败，使六个装配级创建方法都无法到达。
+- **属性名不等于接口名。** `AssemblyFeatures.ExtrudedProtrusions` 返回 `AssemblyFeaturesExtrudedProtrusions`，但代码曾按接口名调用属性。`tests/unit/test_com_members.py` 看不到此问题，因为名称真实存在，只是并非该属性；只有接收器审计在接收器解析成功后才能发现。返回 COM 对象元组的帮助函数需要在 `TUPLE_SEEDS` 中登记。
+- **装配特征侧面使用 `FeaturePropertyConstants`。** 任何库中都没有 `AssemblyFeaturePropertyConstants` 枚举。`AssemblyFeatures*.Add` 的侧面参数为 igLeft=1、igRight=2、igSymmetric=3；0 是 `igNullConstant`。Solid Edge 会接受错误值且不报错，因此错误值只会表现为几何未变化；装配切除曾传入 0 因而没有切除。`assembly/_base.py` 中的 `verifies_assembly_geometry` 会统计出现实体面的数量，因为 AssemblyDocument 没有 `Models`，零件级检查在此会静默失效。
+- **装配孔需要 `HoleData`。** 对 `AssemblyFeaturesHoles.Add` 的 `pHoledata` 传入 `None` 不会记录孔且不会抛错，集合 Count 仍为 0。应通过装配自身的 `HoleDataCollection.Add(HoleType=igRegularHole, HoleDiameter=...)` 创建；使用它后调用才能切割放置的零件。
+- **装配凸台不接受作用范围零件**，因此没有可变化的出现实体；`occurrence_face_count` 只能报告“没有变化”。此时应通过 `AssemblyFeatures.ExtrudedProtrusions.Count` 增长来验证。切除和孔接受作用范围零件，并通过出现实体面验证。
+- **构造曲面不需要实体。** `Constructions.*Surfaces.Add` 可在空零件上工作；“需要基准特征”的保护是 Solid Edge 不具备的前置条件，曾因此屏蔽两个本可工作的调用。
+- **`Application.ConvertByFilePath` 不说明是否执行成功**，且可能在写入器完成前返回。是否发生转换只能由输出文件证明；应轮询文件并报告大小，失败时报告错误。
+- **`DesignEdgebarFeatures` 不仅包含特征。** 它还包含三个基准参考平面，而 `RefPlane` 根本没有 `Suppress` 成员，因此包含一个被抑制拉伸的零件会被读成四个条目，其中三个不能抑制。遍历特征树时必须跳过无法回答特征问题的条目，不要把缺失成员解释为“不支持”。
+- **SAFEARRAY marshalling 是方法特定的。** 以下结论均已针对 Solid Edge 2026 验证，因此除非有新的证据，否则不要改动：
+  - `[in,out] SAFEARRAY(VT_R8)*` 输出缓冲区（`Body.GetRange`、`Occurrence.GetMatrix`、质量属性缓冲区）：传入**普通 Python 列表**，并从**返回值**读取填充后的数值。带或不带 `VT_BYREF` 的 `VARIANT` 包装都会引发 `Objects for SAFEARRAYS must be sequences`。辅助函数：`query/_base.py: r8_array/i4_array/bool_array`。
+  - Profile 和 edge 数组：`Rounds.Add` 接受 `VARIANT(VT_ARRAY | VT_DISPATCH, [...])`，并已通过集成测试验证，但螺旋 API 不接受该形式，需要普通的 `[profile]`。存疑时，普通序列是更安全的默认选择。
+  - 类型库声明为 `[in] VT_R8*`、但 Solid Edge 实际会填充值的参数（`DraftDocument.GetSymbolFileOrigin`）：后期绑定调用返回 `None`，数值也随之丢失。应通过 `doc._oleobj_.InvokeTypes` 调用，并使用参数声明 `(VT_BYREF | VT_R8, 3)`，然后读取返回的元组；参见 `export/_draft.py`。
+  - 枚举 `Variables.Item(i)` 时，尺寸可能显示为无名称条目；`Variables.Item("<display name>")` 可按显示名称返回该尺寸，而 `Variables.Query` 只有在 `NamedBy=seVariableNameByBoth` 时才能找到它（ByUser 仅查看用户变量，BySystem 仅查看尺寸和 PhysicalProperties_*）。角度变量以弧度保存；应通过 `UnitsType`（不是 `Units`，该成员不存在于任何接口）判断单位。
+  - pywin32 会为每个参数提供位置槽位，包括 `[out]` 参数。当一个 `[out]` 参数位于必须传入的参数之间时，应使用类型库的参数名，通过关键字传入后面的参数。
+- **Cutout** 使用集合级 API（`model.ExtrudedCutouts.AddFiniteMulti`），而不是 `Models.AddExtrudedCutout`。
+- **Loft 或 sweep 会通过 `Origins` 数组配对其横截面**，每个条目都必须是位于对应截面上的点。`comutil.profile_origin` 从直线和圆弧取起点，并从圆取圆心。硬编码 `(0, 0)` 会使 Solid Edge 根本不构建任何几何，既不报错也没有几何，除非每个轮廓恰好经过草图原点。
+- **可绘制 3D 草图直线**：先调用 `Sketches3D.Add()`，再调用 `Lines3D.Add(x1, y1, z1, x2, y2, z2)`，适用于零件和装配（`SketchManager.draw_line_3d`、`draw_3d_line` 工具）。`StructuralFrames.Add(part, n, [Line3D...], VT_EMPTY x3)` 和 `AddByOrientation(part, "", n, [Line3D...], VT_EMPTY x4)` 可沿这些直线生成框架。**一次会话中第一次生成框架会弹出提示框 "The Segments group of commands are replaced with the 3D Draw group..."；该提示框不会被 `DisplayAlerts` 抑制，并且会阻塞调用，直到点击 OK**；`backends/dialogs.py: dismiss_informational_dialog(text_prefix)` 会在调用运行期间只点击该提示框的 OK 按钮。沿此类直线调用 `Wires.Add` 时仍会返回 E_FAIL。
+- **`SelectSet.AddAll` 是工程图工作表调用。** 它会选中活动工作表上的所有二维实体；在零件或装配中，无论当前选中什么都会返回 E_FAIL；`select_all` 会在调用前拒绝这些文档。
+- **装配关系使用 References，而不是 faces。** `Relations3d.AddPlanar`/`AddAxial` 直接接收 face、RefPlane 或 AsmRefPlane 时会返回 0x80040225；应使用 `AssemblyDocument.CreateReference(occurrence, face_from_occurrence.OccurrenceDocument)` 创建目标对象（`assembly/_relations.py: _face_reference`），平面约束点必须位于面上（范围中点有效），NormalsAligned True 表示配合，False 表示对齐。
+- **先搜索，再探测。** Siemens 在在线位置提供 API 参考（`https://support.industrysoftware.automation.siemens.com/trainings/se/106/api/SolidEdgePart~<Object>~<Member>.html`；备注中包含类型库缺失的信息，例如 `LoftedSurfaces.Add` 说明圆形截面的 `Origins` 为 `0`，`LoftedFlanges.Add` 说明 `OriginRefs` 为 `0`），社区示例位于 `github.com/SolidEdgeCommunity/Samples`，其中 `SheetMetal/CreateLoftedFlange` 给出了可构建 Lofted Flange 的形状：`Origins` 为各截面的 `Line2d`，`OriginRefs` 为 `igStart`，最后一个为 `igNFType`；开发者论坛 `community.sw.siemens.com`（只能在浏览器中正常显示）确认了 `Threads.Add` 是长期存在的缺陷。一天实时探测得到的形状，少于一下午阅读文档得到的形状。
+- **调用创建器之前，先读取由 UI 创建的特征。** 安装目录中的 `Training` 文件夹包含带有 beads、louvers、threads、contour 和 lofted flanges 的零件；每个特征对象都会报告其参数（`Beads.Item(1).Side`、`.CrossSectionType`、`Thread.HoleData.*`、`Louver.ProfileDefiningFace`，以及用于草图平面和几何的 `GetProfiles()`）。正是通过这种方式发现了 Bead：`BeadSide` 是 `igNormalSideDummy`/`igReverseNormalSideDummy`（7/8），而不是会返回 E_FAIL 的 igLeft/igRight。
+- **`Slots.Add` 可沿开放直线切割**：使用 `igRight` 和有限或贯通尺寸时为 6 到 10 个面；使用 `igLeft` 和封闭轮廓时会记录一个不会移除任何内容的 Slot。其两个 `KeyPointFlags` 接受 0，但该值不属于 `KeyPointExtentConstants` 的任何成员；枚举审计的 `ALLOWED` 记录了这对参数。
+- **服务器确实能获取所需 faces 或 bodies 的两个调用**：`Splits.Add(1, [model.Body], 1, [RefPlane], 0, 0)` 会将几何拆分为两个设计体（第一个模型保留其面，因此检查会监视 `Models.*.Splits`）；`Models.AddThickenFeature(side, distance, n, faces)` 接收 `Constructions.Item(n).Body.Faces`，但曲面的自有 `Faces` 属性会引发异常，而且 `Thickens.AddSync` 位于 Model 上，而纯曲面文档没有该对象。
+- **`@verifies_geometry` 会监视面数量和实体体积。** 将一个盒子镜像到自身的一个面上，会得到具有相同六个面的更宽盒子；只有体积发生变化。快照为 `(models, faces, volume)`；面数量不变时由体积决定，且两侧都可读取体积。
+- **通过 COM 已知不支持（SE 2025/2026）**：`AssemblyFeaturesPatterns.Add`、`AssemblyFeaturesMirrors.Add`（E_ACCESSDENIED）；shell/thin-wall（需要交互式选面）；一个 cutout 草图中的多个不连续轮廓；`AssemblyFeatures.Recompute`（无论传入什么都返回 E_FAIL，应使用 `AssemblyDocument.UpdateAll`）；有序 `Flanges.Add*`（记录的 Flange 永远无法求解：Recompute 后范围、体积和面数量均不变，读取 `Status` 会引发异常）；`Flanges.AddSync` **确实可以构建，但文档必须在基本选项卡之前切换为同步模式**（同步文档会由 `create_flange` 路由到该方法），切换到有序选项卡后再切换会返回 E_FAIL；`ContourFlanges.AddSync`（在该文档中返回 E_INVALIDARG）；现有圆柱上的 `Threads.Add`（对凸台和带有每种 HoleData 的孔均返回 E_INVALIDARG；螺纹必须与孔一起创建）；`Louvers.Add`（同样会生成永远无法求解的形状）和 `Louvers.AddSync`（0x807B0086）；`ContourFlanges.AddEx`/`Add`（52 个开放轮廓位置均返回 E_FAIL）；`Constructions.LoftedSurfaces.Add`/`Add2` 和 `BlueSurfs.Add`（能够构建实体 Loft 的所有形状均返回 E_INVALIDARG）；`Constructions.SweptSurfaces.Add`（**会使 Solid Edge进程崩溃**：会话访问过几个文档后，第 5 次调用中的 3 次会崩溃；新实例使用 `Origins=[element]` 和 `OriginRefs=keypoint` 时可以构建。崩溃比拒绝更严重，因此工具会主动拒绝）。
+- **`Documents.Add("SolidEdge.WeldmentDocument")` 会弹出模态框。** ProgID 已注册，Solid Edge 接受该调用，然后会查找默认焊件模板；如果安装中没有焊件环境，该文件不存在，并会弹出“Path not found”模态框，且 `DisplayAlerts` 不会抑制该框，只有用户点击后服务器才能继续。此时调用才返回 `0x80030003`。因此 `create_weldment` 不走 ProgID 路径，而是要求现有模板路径。每个文档创建器都会在任何 COM 调用之前拒绝磁盘上不存在的模板；此前该模板会静默回退到默认文档。
+- **前基准面特性**：COM 的 Front plane "Normal" 指向世界坐标系的 −Y。Cutout 工具不会自动切换方向；此处应优先使用 `direction="Symmetric"`。
+- **Export** 使用 `SaveCopyAs`，不要使用 `SaveAs`（后者会改变当前活动文档的保存目标）。
+- **不要把已存在的路径交给 Solid Edge。** Solid Edge 会弹出“This file exists. Do you want to overwrite it?”模态提示，但 `DisplayAlerts` 不会抑制该提示。Solid Edge 只有一个 UI 线程，因此 COM 调用不会返回，后续所有调用都会排队等待，客户端最终会报出 `Connection closed`，看起来像服务器崩溃。所有写入操作都应先经过 `backends/validation.py: guard_overwrite(file_path, overwrite)`；默认拒绝覆盖，只有 `overwrite=True` 时才删除文件。任何新建的写入路径调用都应采用相同保护，并提供 `overwrite` 参数。
 
-## Type library reference
+## 类型库参考
 
-`reference/typelib_dump.json` is the source of truth for COM signatures and enum values but is **gitignored and absent from a fresh clone**. Regenerate it with `uv run python scripts/scrape_typelibs.py` (requires Solid Edge installed). Until then use `reference/typelib_summary.md` (truncated to the first values of each enum) and `reference/TYPELIB_IMPLEMENTATION_MAP.md`.
+`reference/typelib_dump.json` 是 COM 签名和枚举值的事实来源，但它被 **gitignore 且全新克隆中不存在**。可使用 `uv run python scripts/scrape_typelibs.py` 重新生成（需要已安装 Solid Edge）。在此之前可使用 `reference/typelib_summary.md`（仅保留每个枚举的前几个值）和 `reference/TYPELIB_IMPLEMENTATION_MAP.md`。
 
-Rules: never guess a constant or signature. Look it up, copy the exact value into `constants.py` with a comment naming the enum, and prefer collection-level `Add*` methods.
+当类型库转储与代码注释冲突时，还有第二个权威来源：Siemens 官方 SDK 文档（sesdk.chm 转换的 23,158 个 API 页面，命名规律 `类型库~类型~成员.md`，本机位于 `~/JERRY/新迪/技术支持工具包/15-合作伙伴/seSDK/sesdk_split/`）。2026-12-11 的审计正是以它为基准，定论并修复了 21 项假 API（薄壁 `Add*WithThinWall` 系列、`AddBodyFeature`、`AddMidPlane`、`AddPartViewByConfiguration`、`IsSuppressed`、`Get/SetThinWallOptions`、7 个 `igAssemblyFeature*` 特征类型枚举等），详见 `CHANGELOG.md` Unreleased。**MCP 源码注释不可信**：`_extrude.py` 曾声称 `AddExtrudedProtrusionWithThinWall` 有 40 个必需参数，SDK 证实真实方法只有 34 参数且无薄壁参数块——凡代码/注释与 SDK 冲突，以 SDK 为准。
 
-Six checks enforce this, and all six skip when the dump is absent:
+规则：不要猜测常量或签名。查找后将准确值复制到 `constants.py`，并在注释中写明枚举名称；优先使用集合级 `Add*` 方法。
 
-| Check | What it catches |
-|---|---|
-| `tests/unit/test_constants_typelib.py` | A constant whose value disagrees with its enum. Classes that are our own vocabulary go in `LOCAL_GROUPINGS` with a note. |
-| `tests/unit/test_com_members.py` | A COM member name that exists in no type library. A ratchet: new names fail, and fixing one fails until you delete it from `UNVERIFIED`. |
-| `tests/unit/test_com_receivers.py` (`scripts/audit_com_receivers.py`) | A member read off an interface that does not have it, which the name check cannot see because the name is real elsewhere. |
-| `scripts/audit_com_signatures.py` | A call with the wrong number of arguments. Run `--filter <path>` to see the full parameter list for each finding, `--by-file` for counts. |
-| `tests/unit/test_com_enum_args.py` (`scripts/audit_com_enum_args.py`) | A constant whose value is in no member of the enum its parameter declares -- a stray literal, or a value from the wrong constants class that falls outside the target enum. It **cannot** see the wrong *member* of the right enum, which is what most constant bugs here have been; only live geometry verification catches those. Bitmask enums accept 0 and any combination. |
-| `tests/unit/test_com_writes.py` (`scripts/audit_com_writes.py`) | An assignment to a member that is a method, or to a property the type library marks read-only. Solid Edge answers "Property 'Item.X' can not be set." and a surrounding try/except turns that into a reported success. |
+已实证的两条实现模式：
 
-The signature audit resolves the receiver with the same inference the receiver audit uses, so `doc.Occurrences.Item(1)` is checked against `Occurrence` specifically rather than against every interface with that method name. That matters because its fallback is weak on purpose: an unresolved receiver only has to fit *some* interface with a method of that name, which is how `occurrence.Replace(path)` passed while `Occurrence.Replace` requires two arguments.
+- **薄壁是独立对象模型，不是 Add 的参数**：先调真实 `Models.Add*Protrusion`（返回 Model），再 `Model.Thinwalls.Add(ThicknessSideConstants.igInside, thickness, [OpenFaces, ...])`。不存在任何 `Add*WithThinWall` 方法。
+- **配置化工程图视图**：draft 类型库没有 `AddPartViewByConfiguration`；真实机制是 `AddPartView(...)` 拿回 DrawingView 后设置其 `Configuration`（read-write String）属性，相关还有 `MatchConfiguration`（Boolean）。
 
-The receiver audit checks lowercase members too, once the receiver resolves. PascalCase is the usual spelling but 857 lowercase member names exist across the libraries, and requiring PascalCase hid two bugs of one shape: `textbox.x` and `balloon.x` are members of nothing, so the position was quietly missing from every text box and balloon reported. Our own attributes stay out of it because `self.active_profile` resolves to no interface.
+以下六项检查强制执行这些规则，转储文件不存在时会全部跳过：
 
-The receiver audit goes further and infers what a receiver *is* by following declared types: `doc.Models.Item(1).Features` resolves PartDocument to Models to Model to Features. That is what catches the sharpest class of bug here, a real name on the wrong interface, such as `model.RevolvedSurfaces` when RevolvedSurfaces belongs to `Constructions`, or `line.StartPoint.X` when Line2d only has `GetStartPoint()`.
+| 检查                                                                       | 捕获的问题                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/unit/test_constants_typelib.py`                                   | 常量值与其枚举不一致。我们自定义词汇的类应放入 `LOCAL_GROUPINGS` 并附注说明。                                                                                                                                 |
+| `tests/unit/test_com_members.py`                                         | COM 成员名不存在于任何类型库。此检查采用递增约束：新增名称会失败；修复后必须从 `UNVERIFIED` 中删除，才能再次通过。                                                                                            |
+| `tests/unit/test_com_receivers.py`（`scripts/audit_com_receivers.py`） | 成员是从不包含该成员的接口读取的；名称检查无法发现此问题，因为该名称可能确实存在于另一个接口。                                                                                                                  |
+| `scripts/audit_com_signatures.py`                                        | 调用参数数量错误。使用 `--filter <path>` 查看每个发现的完整参数列表，使用 `--by-file` 查看按文件统计。                                                                                                      |
+| `tests/unit/test_com_enum_args.py`（`scripts/audit_com_enum_args.py`） | 常量值不属于参数声明的枚举成员，可能是游离字面量或来自错误常量类且落在目标枚举之外。它**无法**发现同一枚举中选错成员的情况，而这正是多数常量问题；只有真实几何验证才能发现。位掩码枚举接受 0 和任意组合。 |
+| `tests/unit/test_com_writes.py`（`scripts/audit_com_writes.py`）       | 将值赋给方法成员，或赋给类型库标记为只读的属性。Solid Edge 会回答“Property 'Item.X' can not be set.”，外围 try/except 却可能把它转成报告成功。                                                                |
 
-Four more checks need no type library:
+签名审计使用与接收器审计相同的推断逻辑解析接收器，因此 `doc.Occurrences.Item(1)` 会专门针对 `Occurrence` 检查，而不会针对所有包含该方法名的接口检查。之所以重要，是因为其回退逻辑刻意采用弱约束：未解析的接收器只需匹配任意一个包含该方法名的接口。这正是 `occurrence.Replace(path)` 得以通过的原因，而 `Occurrence.Replace` 实际需要两个参数。
 
-`tests/unit/test_manager_mro.py` covers a different trap: the managers are built from a dozen mixins each, and two mixins defining the same method leaves one silently unreachable.
+接收器审计在接收器解析成功后，还会检查小写成员。PascalCase 通常是标准拼写，但类型库中共有 857 个小写成员名；强制要求 PascalCase 曾隐藏同一类的两个错误：`textbox.x` 和 `balloon.x` 实际上不属于任何接口，因此每个已报告的文本框和引线球标都会悄悄遗漏位置。服务器自有属性不参与该检查，因为 `self.active_profile` 无法解析到任何接口。
 
-`tests/unit/test_reported_writes.py` (`scripts/audit_reported_writes.py`) fails when a COM write sits inside a `contextlib.suppress` or a `try` that passes, and the value written is then handed back in the result. If Solid Edge refuses the write the failure is hidden and the caller is told it applied. This shape has produced a bug every time it was checked: `TextBox.TextHeight`, `Leader.Text` and `FeatureControlFrame.Text` are on no interface, `variable.DisplayName` is read-only, `DraftPrintUtility.PaperWidth` is millimetres and was given meters, and `PMI.Show` is refused on a part with no PMI. Let the write raise, report what Solid Edge holds afterwards, or add the pair to `ALLOWED` once it has been driven live.
+接收器审计会进一步沿声明类型推断接收器的类型：`doc.Models.Item(1).Features` 会解析为 PartDocument → Models → Model → Features。这正是用于捕获最尖锐的一类错误，即名称确实存在却属于错误接口，例如 `model.RevolvedSurfaces`（RevolvedSurfaces 实际属于 `Constructions`），或 `line.StartPoint.X`（Line2d 只有 `GetStartPoint()`）。
 
-`tests/unit/test_dead_params.py` (`scripts/audit_dead_params.py`) fails when a parameter is declared and never read, at either layer. That is this server's quietest bug: the call succeeds, the result reports what the caller asked for, and the value never reached Solid Edge, so there is nothing for it to reject. `add_adjustable_part(x, y, z)` placed the part at the origin, `create_parts_list(x, y)` let Solid Edge choose the position, and `create_revolve(axis_type)` offered a choice nothing consulted. A parameter with genuinely nowhere to go says so with `del <param>`, which the audit reads as deliberate.
+另外四项检查不需要类型库：
 
-### When a COM call cannot be formed
+`tests/unit/test_manager_mro.py` 涉及另一种陷阱：每个 manager 都由十多个 mixin 构建，而两个 mixin 定义同一个方法时，其中一个会被静默变为不可访问。
 
-Some methods require an object this server cannot obtain: a `KeyPoint`, a specific `Face`, a tangent face, a user selection. Do not pass `None` or guess. Return an error without touching COM, and keep the method signature so tool dispatch still works:
+`tests/unit/test_reported_writes.py`（`scripts/audit_reported_writes.py`）会在 COM 写入位于 `contextlib.suppress` 或无处理的 `try` 中，且写入值随后又被放回结果时失败。如果 Solid Edge拒绝写入，错误会被隐藏且调用方被告知已应用。此模式每次审查都会暴露问题：`TextBox.TextHeight`、`Leader.Text` 和 `FeatureControlFrame.Text` 不属于任何接口，`variable.DisplayName` 为只读，`DraftPrintUtility.PaperWidth` 使用毫米却被传入米，且无 PMI 的零件会拒绝 `PMI.Show`。应让写入抛出错误、报告 Solid Edge 实际保存的值，或在真实验证后将该写入对加入 `ALLOWED`。
+
+`tests/unit/test_dead_params.py`（`scripts/audit_dead_params.py`）会在任一层级发现已声明却从未读取的参数时失败。这是本服务器最隐蔽的错误：调用成功、结果报告了调用方所要求的值，但该值从未到达 Solid Edge，因此没有任何内容可供拒绝。`add_adjustable_part(x, y, z)` 曾始终把零件放在原点，`create_parts_list(x, y)` 曾让 Solid Edge自行选择位置，`create_revolve(axis_type)` 曾提供一个从未读取的选项。真正无处使用的参数应使用 `del <param>` 明确说明，审计会将其视为有意处理。
+
+### 无法构造 COM 调用时
+
+某些方法需要服务器无法获得的对象，例如 `KeyPoint`、特定 `Face`、相切面或用户选择。不要传入 `None` 或猜测。应在不访问 COM 的情况下返回错误，并保留方法签名以确保工具分派仍然有效：
 
 ```python
 return {
@@ -166,11 +173,11 @@ return {
 }
 ```
 
-The same applies to APIs Solid Edge blocks for automation, such as `AssemblyFeaturesPatterns.Add` and `AssemblyFeaturesMirrors.Add` (both `E_ACCESSDENIED` on 2025/2026). An honest error beats a call that always fails.
+此规则同样适用于 Solid Edge 阻止自动化的 API，例如 `AssemblyFeaturesPatterns.Add` 和 `AssemblyFeaturesMirrors.Add`（2025/2026 版均返回 `E_ACCESSDENIED`）。诚实报告错误优于执行必然失败的调用。
 
-## Testing notes
+## 测试说明
 
-- Unit tests mock COM with `MagicMock`; a wrong COM member name still passes unless a test asserts it. Assert call arguments (`assert_called_once_with`) for any new COM call.
-- `@verifies_geometry` is bypassed when `doc` is a `unittest.mock` object; `tests/unit/test_features_base.py` tests it with hand-written fakes.
-- `tests/unit/test_server.py` builds the real server and checks every tool has annotations/tags and runs on the COM thread.
-- Integration tests need Solid Edge and are deselected by default (`addopts = -m 'not integration'`).
+- 单元测试使用 `MagicMock` 模拟 COM；除非测试明确断言，否则错误的 COM 成员名仍可能通过。任何新增 COM 调用都应使用 `assert_called_once_with` 等断言检查参数。
+- 当 `doc` 是 `unittest.mock` 对象时会绕过 `@verifies_geometry`；`tests/unit/test_features_base.py` 使用手工伪对象检查该行为。
+- `tests/unit/test_server.py` 会构建真实服务器，并检查每个工具都有注解/标签且在 COM 线程上运行。
+- 集成测试需要 Solid Edge，默认不会执行（`addopts = -m 'not integration'`）。

@@ -29,10 +29,10 @@ CLAUDE = ROOT / "CLAUDE.md"
 @pytest.fixture(scope="module")
 def registered():
     mcp = create_server()
-    tools = asyncio.run(mcp.get_tools())
-    resources = asyncio.run(mcp.get_resources())
-    templates = asyncio.run(mcp.get_resource_templates())
-    guides = [k for k in resources if "/guide/" in str(k)]
+    tools = asyncio.run(mcp.list_tools())
+    resources = asyncio.run(mcp.list_resources())
+    templates = asyncio.run(mcp.list_resource_templates())
+    guides = [r for r in resources if "/guide/" in str(r.uri)]
     return {
         "tools": len(tools),
         "data_resources": len(resources) + len(templates) - len(guides),
@@ -49,14 +49,14 @@ def _status_row(label: str) -> str:
 
 class TestVerificationStatusIsMeasured:
     def test_the_tool_count(self, registered):
-        published = int(_status_row("Tools"))
+        published = int(_status_row("工具"))
         assert published == registered["tools"], (
             f"{STATUS.name} says {published} tools; the server registers "
             f"{registered['tools']}. Re-measure the document."
         )
 
     def test_the_resource_count(self, registered):
-        cell = _status_row("Resources")  # e.g. "53 + 2 guides"
+        cell = _status_row("资源")  # e.g. "53 + 2 篇指南"
         numbers = [int(n) for n in re.findall(r"\d+", cell)]
         assert numbers[:2] == [registered["data_resources"], registered["guides"]], (
             f"{STATUS.name} says {cell!r}; the server registers "
@@ -68,12 +68,11 @@ class TestClaudeMdSurfaceLine:
     def test_matches_the_server(self, registered):
         text = CLAUDE.read_text(encoding="utf-8")
         match = re.search(
-            r"^Surface:\s*(\d+) tools,\s*(\d+) data resources \+ (\d+) guide resources",
+            r"接口包括\s*(\d+)\s*个工具、\s*(\d+)\s*个数据资源\s*\+\s*(\d+)\s*个指南资源",
             text,
-            re.MULTILINE,
         )
         assert match, (
-            "CLAUDE.md has no 'Surface: N tools, M data resources + K guide resources' line"
+            "CLAUDE.md has no '接口包括 N 个工具、M 个数据资源 + K 个指南资源' line"
         )
         tools, data, guides = (int(g) for g in match.groups())
         assert (tools, data, guides) == (

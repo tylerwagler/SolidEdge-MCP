@@ -1,49 +1,49 @@
-# Add MCP Resources for Read-Only Data
+# 为只读数据添加 MCP 资源
 
-> **Historical.** This plan was carried out in February 2026. The counts below describe the state it planned for, not the current server; `VERIFICATION_STATUS.md` carries the measured numbers.
+> **历史记录。** 此计划已于 2026 年 2 月实施。下方计数描述的是该计划所规划的状态，并非当前服务器状态；`VERIFICATION_STATUS.md` 中记录了实测数量。
 
-## Goal
-Convert pure read-only tools to **MCP Resources** (`@mcp.resource`) to reduce tool noise, enable client-side caching, and make the LLM's decision space cleaner. The existing tools remain registered for backward compatibility (dual-registration) unless opted out.
+## 目标
+将纯只读工具转换为 **MCP 资源**（`@mcp.resource`），以减少工具噪声、支持客户端缓存，并使 LLM 的决策空间更加清晰。除非主动退出，否则现有工具仍会保留注册以实现向后兼容（双重注册）。
 
-## Background
+## 背景
 
-FastMCP supports two resource types:
-- **Resources** (`solidedge://app/info`): No parameters, returns data about a fixed endpoint
-- **Resource Templates** (`solidedge://feature/{index}/info`): URI contains `{param}` placeholders, resolved at read time
+FastMCP 支持两种资源类型：
+- **资源**（`solidedge://app/info`）：无参数，返回固定端点的数据
+- **资源模板**（`solidedge://feature/{index}/info`）：URI 包含 `{param}` 占位符，在读取时解析
 
-Resources use `mcp.resource(uri)(func)` for programmatic registration (same pattern as tools).
+资源使用 `mcp.resource(uri)(func)` 进行编程式注册（与工具采用相同模式）。
 
-## User Review Required
+## 需要用户审查
 
 > [!NOTE]
-> **Strategy: Full Replacement.** Since this is a v1 with no existing users, we will **remove** the read-only tools and **replace** them with resources. This cuts the tool count by ~52, giving the LLM a much cleaner action space.
+> **策略：完全替换。** 由于这是没有现有用户的 v1，我们将**移除**只读工具，并用资源**替换**它们。这样工具数量会减少约 52 个，使 LLM 的操作空间更加清晰。
 >
-> If a client doesn't support `resources/read`, these data endpoints simply won't be visible to it.
+> 如果客户端不支持 `resources/read`，这些数据端点将不会对其可见。
 
 ---
 
-## Proposed Changes
+## 建议的更改
 
-### URI Scheme
-All resources use the `solidedge://` scheme with a logical path hierarchy:
+### URI 方案
+所有资源均使用带逻辑路径层次结构的 `solidedge://` 方案：
 
-| Category | URI Pattern | Example |
+| 类别 | URI 模式 | 示例 |
 |----------|-------------|---------|
-| Application | `solidedge://app/{topic}` | `solidedge://app/info` |
-| Document | `solidedge://document/{topic}` | `solidedge://document/list` |
-| Model | `solidedge://model/{topic}` | `solidedge://model/features` |
-| Geometry | `solidedge://geometry/{topic}` | `solidedge://geometry/bodies` |
-| Material | `solidedge://material/{topic}` | `solidedge://material/list` |
-| Sketch | `solidedge://sketch/{topic}` | `solidedge://sketch/info` |
-| Drawing | `solidedge://drawing/{topic}` | `solidedge://drawing/sheets` |
+| 应用程序 | `solidedge://app/{topic}` | `solidedge://app/info` |
+| 文档 | `solidedge://document/{topic}` | `solidedge://document/list` |
+| 模型 | `solidedge://model/{topic}` | `solidedge://model/features` |
+| 几何 | `solidedge://geometry/{topic}` | `solidedge://geometry/bodies` |
+| 材料 | `solidedge://material/{topic}` | `solidedge://material/list` |
+| 草图 | `solidedge://sketch/{topic}` | `solidedge://sketch/info` |
+| 工程图 | `solidedge://drawing/{topic}` | `solidedge://drawing/sheets` |
 
 ---
 
-### Tier 1: Static Resources (no parameters)
+### 第 1 层：静态资源（无参数）
 
-These return data about the current state with no inputs required:
+这些资源无需输入即可返回当前状态的数据：
 
-| Current Tool | Resource URI | Module |
+| 当前工具 | 资源 URI | 模块 |
 |---|---|---|
 | `get_application_info` | `solidedge://app/info` | connection |
 | `get_install_info` | `solidedge://app/install` | connection |
@@ -83,13 +83,13 @@ These return data about the current state with no inputs required:
 | `get_camera` | `solidedge://model/camera` | export |
 | `get_feature_count` | `solidedge://model/feature-count` | query |
 
-**Total: 37 static resources**
+**合计：37 个静态资源**
 
-### Tier 2: Resource Templates (parameterized)
+### 第 2 层：资源模板（参数化）
 
-These require one or more parameters:
+这些资源需要一个或多个参数：
 
-| Current Tool | Resource URI Template | Parameters |
+| 当前工具 | 资源 URI 模板 | 参数 |
 |---|---|---|
 | `get_feature_info` | `solidedge://model/feature/{index}` | `index: int` |
 | `get_feature_dimensions` | `solidedge://model/feature/{name}/dimensions` | `name: str` |
@@ -107,27 +107,27 @@ These require one or more parameters:
 | `get_material_property` | `solidedge://material/{name}/property/{index}` | `name: str, index: int` |
 | `get_mass_properties` | `solidedge://geometry/mass-properties/{density}` | `density: float` |
 
-**Total: 15 resource templates**
+**合计：15 个资源模板**
 
-### Tier 3: Stay as Tools Only
+### 第 3 层：仅保留为工具
 
-These are either computational or have side-effects despite the `get_` prefix:
+这些工具具有计算性质或副作用，尽管名称带有 `get_` 前缀：
 
-| Tool | Reason |
+| 工具 | 原因 |
 |---|---|
-| `get_body_facet_data` | Expensive computation (tessellation), configurable tolerance |
-| `measure_distance` | Not a "read" — it's a computation on arbitrary coordinates |
-| `measure_angle` | Same as above |
-| `diagnose_feature` | Diagnostic action, not a data read |
-| `query_list_features` / `query_variables` | Redundant with resources above |
+| `get_body_facet_data` | 计算成本高（曲面细分），公差可配置 |
+| `measure_distance` | 并非“读取”，而是对任意坐标进行计算 |
+| `measure_angle` | 与上述相同 |
+| `diagnose_feature` | 诊断操作，而非数据读取 |
+| `query_list_features` / `query_variables` | 与上述资源重复 |
 
 ---
 
-### Implementation
+### 实施
 
 #### [NEW] [resources.py](file:///c:/Users/tyler/Dev/repos/SolidEdge_MCP/src/solidedge_mcp/tools/resources.py)
 
-A single new module that registers all resources. Example structure:
+一个用于注册所有资源的新模块。示例结构：
 
 ```python
 """MCP Resources — read-only data endpoints for Solid Edge."""
@@ -170,23 +170,23 @@ def register(mcp):
 
 #### [MODIFY] [\_\_init\_\_.py](file:///c:/Users/tyler/Dev/repos/SolidEdge_MCP/src/solidedge_mcp/tools/__init__.py)
 
-Add `resources` to the import list and call `resources.register(mcp)`.
+将 `resources` 添加到导入列表，并调用 `resources.register(mcp)`。
 
-#### [MODIFY] Existing tool modules
+#### [MODIFY] 现有工具模块
 
-**Remove** the 52 read-only functions and their `mcp.tool()` registrations from `connection.py`, `documents.py`, `sketching.py`, `features.py`, `query.py`, and `export.py`. This reduces the total tool count by ~52.
+**移除** `connection.py`、`documents.py`、`sketching.py`、`features.py`、`query.py` 和 `export.py` 中的 52 个只读函数及其 `mcp.tool()` 注册。这样工具总数会减少约 52 个。
 
 ---
 
-## Verification Plan
+## 验证计划
 
-### Automated
-1. Run `verify_tools_list.py` — tool count must not decrease
-2. Add a `verify_resources_list.py` script that lists `mcp._resource_manager._resources` and asserts count ≥ 52
-3. Run `pytest tests/unit` — all existing tests pass
+### 自动化
+1. 运行 `verify_tools_list.py`——工具数量不得减少
+2. 添加 `verify_resources_list.py` 脚本，该脚本列出 `mcp._resource_manager._resources` 并断言数量 ≥ 52
+3. 运行 `pytest tests/unit`——所有现有测试均应通过
 
-### Manual
-1. Start the server, connect with MCP Inspector
-2. Verify resources appear under "Resources" tab
-3. Read `solidedge://app/info` and confirm it returns valid JSON
-4. Read `solidedge://model/feature/0` to test a template
+### 手动
+1. 启动服务器，并使用 MCP Inspector 进行连接
+2. 验证资源是否显示在“Resources”选项卡下
+3. 读取 `solidedge://app/info`，并确认其返回有效的 JSON
+4. 读取 `solidedge://model/feature/0`，以测试资源模板
