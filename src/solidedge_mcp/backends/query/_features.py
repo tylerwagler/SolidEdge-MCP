@@ -686,14 +686,17 @@ class FeatureQueryMixin:
         """
         Get thin wall options from a named feature.
 
-        Calls feature.GetThinWallOptions() which returns the wall type
-        and thickness values.
+        Calls feature.GetThinWallOptions(). Late-bound, the five ByRef
+        outputs come back as one tuple:
+        (ThinWall, AddEndCaps, RemoveInsideMaterial, Thickness,
+        ThicknessSide) -- order pinned on SE 2026 (226.00.11.04) live.
 
         Args:
             feature_name: Name of the feature in the design tree
 
         Returns:
-            Dict with wall_type, thickness1, thickness2
+            Dict with thin_wall, add_end_caps, remove_inside_material,
+            thickness, thickness_side
         """
         try:
             feature, doc = self._find_feature(feature_name)
@@ -703,12 +706,14 @@ class FeatureQueryMixin:
             result: dict[str, Any] = {"feature_name": feature_name}
             try:
                 tw_data = feature.GetThinWallOptions()
-                if isinstance(tw_data, tuple):
-                    result["wall_type"] = tw_data[0] if len(tw_data) > 0 else None
-                    result["thickness1"] = tw_data[1] if len(tw_data) > 1 else None
-                    result["thickness2"] = tw_data[2] if len(tw_data) > 2 else None
+                if isinstance(tw_data, tuple) and len(tw_data) >= 5:
+                    result["thin_wall"] = tw_data[0]
+                    result["add_end_caps"] = tw_data[1]
+                    result["remove_inside_material"] = tw_data[2]
+                    result["thickness"] = tw_data[3]
+                    result["thickness_side"] = tw_data[4]
                 else:
-                    result["wall_type"] = tw_data
+                    result["raw"] = list(tw_data) if isinstance(tw_data, tuple) else tw_data
             except Exception as e:
                 result["error_detail"] = f"GetThinWallOptions failed: {e}"
 

@@ -824,7 +824,9 @@ class TestGetThinWallOptions:
         qm, doc = query_mgr
         feat = MagicMock()
         feat.Name = "Extrude 1"
-        feat.GetThinWallOptions.return_value = (1, 0.002, 0.003)
+        # SE 2026 live order: (ThinWall, AddEndCaps, RemoveInsideMaterial,
+        # Thickness, ThicknessSide) -- ThicknessSide 4 = igInside.
+        feat.GetThinWallOptions.return_value = (True, False, False, 0.002, 4)
 
         features = MagicMock()
         features.Count = 1
@@ -833,9 +835,11 @@ class TestGetThinWallOptions:
 
         result = qm.get_thin_wall_options("Extrude 1")
         assert result["feature_name"] == "Extrude 1"
-        assert result["wall_type"] == 1
-        assert result["thickness1"] == 0.002
-        assert result["thickness2"] == 0.003
+        assert result["thin_wall"] is True
+        assert result["add_end_caps"] is False
+        assert result["remove_inside_material"] is False
+        assert result["thickness"] == 0.002
+        assert result["thickness_side"] == 4
 
     def test_feature_not_found(self, query_mgr):
         qm, doc = query_mgr

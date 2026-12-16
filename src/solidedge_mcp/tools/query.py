@@ -330,6 +330,10 @@ def edit_feature_extent(
     """Get/set extent data on the named feature. Meters; angles in degrees.
 
     set_direction1/2: extent_type + distance (finite only) + extent_side.
+    get_thin_wall: feature.GetThinWallOptions, whose five ByRef outputs come
+    back late-bound as (ThinWall, AddEndCaps, RemoveInsideMaterial, Thickness,
+    ThicknessSide) -- order and ThicknessSide acceptance (1-5 all pass on the
+    2026 runtime) verified live on SE 2026.
     set_thin_wall: thickness + thickness_side, plus thin_wall / add_end_caps /
     remove_inside_material. set_from_face: offset (reuses the face already on
     the feature; a feature with no from-face cannot be edited here).
