@@ -1618,17 +1618,17 @@ class TestRegistration:
         for name, kwargs in registered.items():
             ann = kwargs["annotations"]
             assert set(ann) == {
-                "readOnlyHint",
-                "destructiveHint",
-                "idempotentHint",
-                "openWorldHint",
+                "read_only_hint",
+                "destructive_hint",
+                "idempotent_hint",
+                "open_world_hint",
             }, name
-            assert ann["openWorldHint"] is False, name
+            assert ann["open_world_hint"] is False, name
             # Every feature tool mutates the model.
-            assert ann["readOnlyHint"] is False, name
+            assert ann["read_only_hint"] is False, name
 
     def test_geometry_removing_tools_are_destructive(self, registered):
-        destructive = {n for n, kw in registered.items() if kw["annotations"]["destructiveHint"]}
+        destructive = {n for n, kw in registered.items() if kw["annotations"]["destructive_hint"]}
         assert destructive == {"manage_feature", "delete_topology"}
 
 
