@@ -4,8 +4,8 @@ Every registration goes through here so that:
 
 * the callable is marshalled onto the single COM worker thread
   (:mod:`solidedge_mcp.backends.com_thread`);
-* MCP tool annotations (``readOnlyHint`` / ``destructiveHint`` /
-  ``idempotentHint``) are always set, so clients can gate destructive tools;
+* MCP tool annotations (``read_only_hint`` / ``destructive_hint`` /
+  ``idempotent_hint``) are always set, so clients can gate destructive tools;
 * tags are applied consistently, so a client can include or exclude whole
   categories (``part``, ``assembly``, ``draft``, ``sheet_metal`` ...).
 """
@@ -51,10 +51,10 @@ def tool_annotations(
 ) -> dict[str, Any]:
     """Build an MCP ToolAnnotations dict. Solid Edge is a closed, local world."""
     return {
-        "readOnlyHint": read_only,
-        "destructiveHint": destructive,
-        "idempotentHint": idempotent,
-        "openWorldHint": False,
+        "read_only_hint": read_only,
+        "destructive_hint": destructive,
+        "idempotent_hint": idempotent,
+        "open_world_hint": False,
     }
 
 

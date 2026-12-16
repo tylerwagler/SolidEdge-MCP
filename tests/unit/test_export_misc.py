@@ -387,7 +387,7 @@ class TestGetStructuredBom:
         occ1.Name = "Part1:1"
         occ1.OccurrenceFileName = "C:/part1.par"
         occ1.Visible = True
-        occ1.IsSuppressed = False
+        occ1.OccurrenceID = 11
         sub_occs = MagicMock()
         sub_occs.Count = 0
         occ1.SubOccurrences = sub_occs
@@ -412,6 +412,21 @@ class TestGetStructuredBom:
         result = am.get_structured_bom()
         assert "error" in result
 
+    def test_suppressed_flag_from_get_suppressed_components(self, asm_mgr):
+        # Occurrence has no IsSuppressed member; the flag must come from
+        # AssemblyDocument.GetSuppressedComponents matched on OccurrenceID.
+        am, doc = asm_mgr
+        comp = MagicMock()
+        comp.OccurrenceID = 11
+        doc.GetSuppressedComponents.return_value = (1, [comp])
+        result = am.get_structured_bom()
+        assert result["bom"][0]["suppressed"] is True
+
+    def test_unsuppressed_when_list_empty(self, asm_mgr):
+        am, doc = asm_mgr
+        doc.GetSuppressedComponents.return_value = (0, None)
+        result = am.get_structured_bom()
+        assert result["bom"][0]["suppressed"] is False
 
 # ============================================================================
 # ASSEMBLY: SET COMPONENT COLOR

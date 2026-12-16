@@ -45,51 +45,51 @@ class TestRegistration:
             assert needle in text
 
     def test_every_tool_has_annotations_and_tags(self, mcp):
-        tools = _run(mcp.get_tools())
+        tools = _run(mcp.list_tools())
         assert len(tools) >= 100
-        missing_annotations = [n for n, t in tools.items() if t.annotations is None]
-        missing_tags = [n for n, t in tools.items() if not t.tags]
+        missing_annotations = [t.name for t in tools if t.annotations is None]
+        missing_tags = [t.name for t in tools if not t.tags]
         assert missing_annotations == []
         assert missing_tags == []
-        unknown_tags = {tag for t in tools.values() for tag in t.tags} - EXPECTED_TAGS
+        unknown_tags = {tag for t in tools for tag in (t.tags or set())} - EXPECTED_TAGS
         assert unknown_tags == set()
 
     def test_read_only_and_destructive_hints_are_populated(self, mcp):
-        tools = _run(mcp.get_tools())
-        read_only = [n for n, t in tools.items() if t.annotations and t.annotations.readOnlyHint]
-        destructive = [
-            n for n, t in tools.items() if t.annotations and t.annotations.destructiveHint
-        ]
+        tools = _run(mcp.list_tools())
+        read_only = [t.name for t in tools if t.annotations and t.annotations.read_only_hint]
+        destructive = [t.name for t in tools if t.annotations and t.annotations.destructive_hint]
         assert len(read_only) >= 5, read_only
         assert len(destructive) >= 3, destructive
         assert not (set(read_only) & set(destructive))
 
     def test_tools_run_on_com_thread(self, mcp):
-        tools = _run(mcp.get_tools())
-        for tool in tools.values():
+        tools = _run(mcp.list_tools())
+        for tool in tools:
             fn = tool.fn
             assert getattr(fn, "__wrapped__", None) is not None, tool.name
 
     def test_resources_and_guides(self, mcp):
-        resources = _run(mcp.get_resources())
-        templates = _run(mcp.get_resource_templates())
+        resources = _run(mcp.list_resources())
+        templates = _run(mcp.list_resource_templates())
         assert len(resources) + len(templates) == 55  # 53 data + 2 guides
-        assert "solidedge://guide/workflows" in resources
-        assert "solidedge://guide/conventions" in resources
-        for uri, res in resources.items():
+        uris = {str(r.uri) for r in resources}
+        assert "solidedge://guide/workflows" in uris
+        assert "solidedge://guide/conventions" in uris
+        for res in resources:
+            uri = str(res.uri)
             if uri.startswith("solidedge://guide/"):
                 assert res.mime_type == "text/markdown"
             else:
                 assert res.mime_type == "application/json", uri
 
     def test_prompts_registered(self, mcp):
-        prompts = _run(mcp.get_prompts())
+        prompts = _run(mcp.list_prompts())
         assert {
             "new_part",
             "design_review",
             "manufacturability_check",
             "troubleshoot_feature",
-        } <= set(prompts)
+        } <= {p.name for p in prompts}
 
 
 class TestEndToEnd:
