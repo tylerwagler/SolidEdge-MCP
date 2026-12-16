@@ -252,6 +252,29 @@ class TestGetDocumentTree:
         result = am.get_document_tree()
         assert "error" in result
 
+    def test_suppressed_flag_from_get_suppressed_components(self, asm_mgr):
+        am, doc = asm_mgr
+
+        occ1 = MagicMock()
+        occ1.Name = "Part_1"
+        occ1.OccurrenceFileName = "C:/parts/part1.par"
+        occ1.Visible = True
+        occ1.OccurrenceID = 7
+        occ1.SubOccurrences.Count = 0
+
+        occurrences = MagicMock()
+        occurrences.Count = 1
+        occurrences.Item.return_value = occ1
+        doc.Occurrences = occurrences
+        doc.Name = "Assembly.asm"
+
+        comp = MagicMock()
+        comp.OccurrenceID = 7
+        doc.GetSuppressedComponents.return_value = (1, [comp])
+
+        result = am.get_document_tree()
+        assert result["tree"][0]["suppressed"] is True
+
 
 # ============================================================================
 # ASSEMBLY: GET COMPONENT DISPLAY NAME

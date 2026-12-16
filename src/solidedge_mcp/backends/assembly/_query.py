@@ -454,6 +454,42 @@ class QueryMixin:
         except Exception as e:
             return error_result(e)
 
+    def _suppressed_occurrence_ids(self, doc: Any) -> set:
+        """
+        OccurrenceIDs of the suppressed components in an assembly document.
+
+        Occurrence exposes no IsSuppressed/Suppressed property -- it is
+        absent from the assembly type library and from the 2026 runtime
+        (probed: hasattr(Occurrence, 'IsSuppressed') is False), so reading
+        it always fell back to False. The suppression list comes from
+        AssemblyDocument.GetSuppressedComponents(ComponentType, ByRef Count,
+        ByRef Components()) instead; late-bound, the two ByRef out-params
+        come back as a (Count, Components) tuple and each SuppressComponent
+        carries the OccurrenceID that matches Occurrence/SubOccurrence.OccurrenceID.
+        """
+        ids: set = set()
+        try:
+            result = doc.GetSuppressedComponents(0)  # seAssemblyComponentTypeAll
+        except Exception:
+            return ids
+        comps = None
+        if isinstance(result, tuple):
+            comps = result[1] if len(result) >= 2 else None
+        elif result is not None:
+            comps = result
+        if comps is None:
+            return ids
+        try:
+            items = list(comps)
+        except TypeError:
+            items = [comps]
+        for comp in items:
+            try:
+                ids.add(int(comp.OccurrenceID))
+            except Exception:
+                continue
+        return ids
+
     def get_structured_bom(self) -> dict[str, Any]:
         """
         Get a hierarchical Bill of Materials with subassembly structure.
@@ -472,6 +508,7 @@ class QueryMixin:
                 return err
 
             occurrences = doc.Occurrences
+            suppressed_ids = self._suppressed_occurrence_ids(doc)
 
             def build_bom_item(occ: Any, depth: int = 0) -> dict[str, Any]:
                 item = {}
@@ -489,7 +526,7 @@ class QueryMixin:
                     item["visible"] = occ.Visible
 
                 try:
-                    item["suppressed"] = occ.IsSuppressed
+                    item["suppressed"] = int(occ.OccurrenceID) in suppressed_ids
                 except Exception:
                     item["suppressed"] = False
 
@@ -904,6 +941,8 @@ class QueryMixin:
             if err:
                 return err
 
+            suppressed_ids = self._suppressed_occurrence_ids(doc)
+
             def traverse_occurrence(occ: Any, depth: int = 0) -> dict[str, Any]:
                 """Recursively build tree from an occurrence."""
                 node = {}
@@ -921,8 +960,13 @@ class QueryMixin:
                 with contextlib.suppress(Exception):
                     node["visible"] = occ.Visible
 
+                # Occurrence carries no IsSuppressed/Suppressed property; the
+                # suppression set is collected up front from
+                # GetSuppressedComponents (see _suppressed_occurrence_ids).
+                # SubOccurrence has no OccurrenceID, so children below the
+                # top level stay False.
                 with contextlib.suppress(Exception):
-                    node["suppressed"] = com_get(occ, "IsSuppressed", False)
+                    node["suppressed"] = int(occ.OccurrenceID) in suppressed_ids
 
                 # Recurse into sub-occurrences
                 children = []
