@@ -364,6 +364,18 @@ class SeGradientType:
     seGradientTypeCustom = 7
 
 
+class DimBalloonTypeConstants:
+    """constant.tlb > DimBalloonTypeConstants (first values; 14 in all).
+
+    ``Balloon.BalloonType``. A balloon added through ``Balloons.Add`` reads
+    back 0 (igDimBalloonNone) on the default A2 template, which draws the text
+    with no circle around it; verified against Solid Edge 2026.
+    """
+
+    igDimBalloonNone = 0
+    igDimBalloonCircle = 1
+
+
 class DimWeldTypeConstants:
     """constant.tlb > DimWeldTypeConstants (top-symbol values).
 

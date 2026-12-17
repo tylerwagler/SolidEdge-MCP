@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from solidedge_mcp.backends.constants import DocumentTypeConstants
+from solidedge_mcp.backends.constants import DocumentTypeConstants, ViewOrientationConstants
 
 IG_ASSEMBLY_DOCUMENT = DocumentTypeConstants.igAssemblyDocument
 IG_DRAFT_DOCUMENT = DocumentTypeConstants.igDraftDocument
@@ -138,6 +138,35 @@ class TestAddAssemblyDrawingView:
         result = em.add_assembly_drawing_view(0.15, 0.15, "Front", 1.0)
         assert result["status"] == "added"
         assert result["orientation"] == "Front"
+
+    @pytest.mark.parametrize(
+        "method", ["add_assembly_drawing_view", "add_assembly_drawing_view_ex"]
+    )
+    @pytest.mark.parametrize(
+        "orientation, constant",
+        [
+            ("Front", ViewOrientationConstants.igFrontView),
+            ("Top", ViewOrientationConstants.igTopView),
+            ("Left", ViewOrientationConstants.igLeftView),
+            ("Isometric", ViewOrientationConstants.igTopFrontRightView),
+        ],
+    )
+    def test_uses_view_orientation_constants(self, export_mgr, method, orientation, constant):
+        """A private table had Front=5 (igBottomView): every Front came out a bottom view."""
+        em, doc = export_mgr
+        model_links = MagicMock()
+        model_links.Count = 1
+        doc.ModelLinks = model_links
+        dvs = MagicMock()
+        doc.ActiveSheet.DrawingViews = dvs
+
+        with patch("win32com.client.dynamic.Dispatch", return_value=dvs):
+            result = getattr(em, method)(0.1, 0.2, orientation, 3.0)
+
+        assert result["status"] == "added"
+        dvs.AddAssemblyView.assert_called_once_with(
+            model_links.Item.return_value, constant, 3.0, 0.1, 0.2, 0
+        )
 
     def test_not_draft(self, export_mgr):
         em, doc = export_mgr
@@ -329,6 +358,7 @@ class TestGetSheetDimensions:
         dims.Count = 2
         dims.Item.side_effect = lambda i: [None, dim1, dim2][i]
         sheet.Dimensions = dims
+        sheet.DrawingViews.Count = 0
         doc.ActiveSheet = sheet
 
         result = em.get_sheet_dimensions()
@@ -349,11 +379,42 @@ class TestGetSheetDimensions:
         dims = MagicMock()
         dims.Count = 0
         sheet.Dimensions = dims
+        sheet.DrawingViews.Count = 0
         doc.ActiveSheet = sheet
 
         result = em.get_sheet_dimensions()
         assert result["count"] == 0
         assert result["dimensions"] == []
+
+    def test_reads_the_dimensions_held_by_each_view(self, export_mgr):
+        """A view keeps its own dimensions on view.Sheet.Dimensions; a
+        sheet-only read reported 0 on a drawing carrying eleven."""
+        em, doc = export_mgr
+        sheet = MagicMock()
+        on_sheet = MagicMock(Type=1, Value=0.05422)
+        on_sheet.Name = "S1"
+        sheet.Dimensions.Count = 1
+        sheet.Dimensions.Item.side_effect = lambda i: [None, on_sheet][i]
+        in_view = MagicMock(Type=2, Value=0.0034)
+        in_view.Name = "V1"
+        view = MagicMock()
+        view.Sheet.Dimensions.Count = 1
+        view.Sheet.Dimensions.Item.side_effect = lambda i: [None, in_view][i]
+        sheet.DrawingViews.Count = 1
+        sheet.DrawingViews.Item.side_effect = lambda i: [None, view][i]
+        doc.ActiveSheet = sheet
+
+        result = em.get_sheet_dimensions()
+
+        assert result["count"] == 2
+        assert "view_index" not in result["dimensions"][0]
+        assert result["dimensions"][1] == {
+            "index": 1,
+            "view_index": 0,
+            "type": 2,
+            "value": 0.0034,
+            "name": "V1",
+        }
 
 
 class TestGetSheetBalloons:
@@ -556,6 +617,37 @@ class TestCreatePartsList:
         assert result["status"] == "created"
         assert result["auto_balloon"] is True
         parts_lists.Add.assert_called_once_with(dv, "", 1, 1)
+        dvs.Item.assert_called_once_with(1)
+
+    def test_builds_from_the_requested_view(self, export_mgr):
+        """Auto balloons land on the list's view, so view_index must reach COM."""
+        em, doc = export_mgr
+        dvs = MagicMock()
+        dvs.Count = 4
+        del dvs._oleobj_
+        doc.ActiveSheet.DrawingViews = dvs
+        doc.PartsLists = MagicMock()
+
+        result = em.create_parts_list(auto_balloon=True, view_index=2)
+
+        assert result["status"] == "created"
+        assert result["view_index"] == 2
+        dvs.Item.assert_called_once_with(3)
+        doc.PartsLists.Add.assert_called_once_with(dvs.Item.return_value, "", 1, 1)
+
+    def test_view_index_out_of_range(self, export_mgr):
+        em, doc = export_mgr
+        dvs = MagicMock()
+        dvs.Count = 2
+        del dvs._oleobj_
+        doc.ActiveSheet.DrawingViews = dvs
+        doc.PartsLists = MagicMock()
+
+        result = em.create_parts_list(view_index=2)
+
+        assert "error" in result
+        assert "out of range" in result["error"]
+        doc.PartsLists.Add.assert_not_called()
 
     def test_no_drawing_views(self, export_mgr):
         em, doc = export_mgr

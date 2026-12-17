@@ -56,10 +56,18 @@ class FakeCollection:
         return self._items[index - 1]
 
 
+class FakeReference:
+    """What DVLine2d.Reference and friends hand back: a handle on the element."""
+
+    def __init__(self, element):
+        self.element = element
+
+
 class FakeLine:
     def __init__(self, x1, y1, x2, y2):
         self._start = (x1, y1)
         self._end = (x2, y2)
+        self.Reference = FakeReference(self)
 
     def GetStartPoint(self):
         return self._start
@@ -73,6 +81,7 @@ class FakeCircle:
         self._center = (cx, cy)
         self.Radius = radius
         self.Diameter = radius * 2
+        self.Reference = FakeReference(self)
 
     def GetCenterPoint(self):
         return self._center
@@ -93,14 +102,56 @@ class FakeArc(FakeCircle):
         return self._end
 
 
+class FakeDimension:
+    """A placed dimension: a horizontal line at y = base + TrackDistance.
+
+    That is the shape observed on Solid Edge 2026 for a dimension between two
+    horizontal edges, read through GetKeyPoint (type 1 = line end, type 2 =
+    attach point). ``sign`` flips which way a positive TrackDistance moves it.
+    """
+
+    def __init__(self, owner, value, base=0.27, sign=1.0, x1=0.10, x2=0.24):
+        self._owner = owner
+        self.Value = value
+        self.TrackDistance = 0.0
+        self._base = base
+        self._sign = sign
+        self._x = (x1, x2)
+        self.KeyPointCount = 4
+
+    def _line_y(self):
+        return self._base + self._sign * self.TrackDistance
+
+    def GetKeyPoint(self, index):
+        x = self._x[index % 2]
+        if index < 2:
+            return (x, self._base, 0.0, 16384, 2)
+        return (x, self._line_y(), 0.0, 16384, 1)
+
+    def Range(self):
+        return (self._x[0], min(self._base, self._line_y()), self._x[1], self._line_y() + 0.004)
+
+    def Delete(self):
+        self._owner.items.remove(self)
+
+
 class FakeDimensions:
     """Records what was called, and returns the Dimension's value like COM."""
 
     def __init__(self):
         self.calls = []
+        self.items = []
+
+    @property
+    def Count(self):
+        return len(self.items)
+
+    def Item(self, index):
+        return self.items[index - 1]
 
     def _record(self, name, args, value):
         self.calls.append((name, args))
+        self.items.append(FakeDimension(self, value))
         return value
 
     def AddDistanceBetweenObjects(self, *args):
@@ -131,10 +182,35 @@ class FakeDimensions:
         return [name for name, _args in self.calls]
 
 
+class FakeViewSheet:
+    """DrawingView.Sheet: where a view's own dimensions live."""
+
+    def __init__(self):
+        self.Dimensions = FakeDimensions()
+
+
+class FakeView:
+    """A drawing view whose geometry is in view coordinates, origin-centred."""
+
+    def __init__(self, origin, scale, lines=(), circles=(), arcs=()):
+        self._origin = origin
+        self._scale = scale
+        self.DVLines2d = FakeCollection(lines)
+        self.DVCircles2d = FakeCollection(circles)
+        self.DVArcs2d = FakeCollection(arcs)
+        self.Sheet = FakeViewSheet()
+
+    def ViewToSheet(self, x, y):
+        return (self._origin[0] + x * self._scale, self._origin[1] + y * self._scale)
+
+    def SheetToView(self, x, y):
+        return ((x - self._origin[0]) / self._scale, (y - self._origin[1]) / self._scale)
+
+
 class FakeSheet:
     """A draft sheet holding a 100x70mm rectangle, a circle and an arc."""
 
-    def __init__(self, lines=None, circles=None, arcs=None):
+    def __init__(self, lines=None, circles=None, arcs=None, views=None):
         self.Lines2d = FakeCollection(
             lines
             if lines is not None
@@ -149,7 +225,7 @@ class FakeSheet:
             circles if circles is not None else [FakeCircle(0.10, 0.22, 0.02)]
         )
         self.Arcs2d = FakeCollection(arcs if arcs is not None else [FakeArc(0.22, 0.22, 0.03)])
-        self.DrawingViews = FakeCollection([])
+        self.DrawingViews = FakeCollection(views or [])
         self.Dimensions = FakeDimensions()
 
 
@@ -187,6 +263,104 @@ class TestAddDimension:
         assert args[4] is True
         assert args[9] is True
         assert [hit["kind"] for hit in result["attached_to"]] == ["line", "line"]
+
+    def test_view_geometry_goes_on_the_sheet_through_its_reference(self, export_mgr):
+        """Verified on Solid Edge 2026: on the view's own
+        Sheet.Dimensions a dimension is clipped by the view frame and its
+        TrackDistance is in other units than its keypoints; on sheet.Dimensions
+        with the element's Reference and sheet points it reads 54.22 on a 54.22
+        plate, is drawn where the points are and follows the view."""
+        em, doc = export_mgr
+        view = FakeView(
+            origin=(0.13, 0.32),
+            scale=3.0,
+            lines=[
+                FakeLine(-0.0215, -0.0177, -0.0215, 0.0177),
+                FakeLine(0.0215, 0.0177, 0.0215, -0.0177),
+            ],
+        )
+        sheet = FakeSheet(lines=[], circles=[], arcs=[], views=[view])
+        doc.ActiveSheet = sheet
+        left, right = view.DVLines2d.Item(1), view.DVLines2d.Item(2)
+
+        # The two bottom ends, in sheet coordinates.
+        result = em.add_dimension(0.0655, 0.2669, 0.1945, 0.2669)
+
+        assert result["status"] == "created"
+        assert result["placed_on"] == "view 0"
+        assert view.Sheet.Dimensions.calls == []
+        name, args = sheet.Dimensions.calls[0]
+        assert name == "AddDistanceBetweenObjects"
+        assert args[0] is left.Reference
+        assert args[5] is right.Reference
+        # Sheet coordinates, unconverted.
+        assert args[1:3] == (0.0655, 0.2669)
+        assert args[6:8] == (0.1945, 0.2669)
+        assert args[4] is True and args[9] is True
+
+    def test_dim_y_moves_the_line_there(self, draft):
+        """TrackDistance is nudged once to learn its direction, then solved."""
+        em, _doc, sheet = draft
+
+        result = em.add_dimension(0.05, 0.05, 0.15, 0.05, dim_y=0.31)
+
+        assert result["placement"]["placed"] is True
+        dimension = sheet.Dimensions.Item(1)
+        assert dimension._line_y() == pytest.approx(0.31)
+        assert result["placement"]["dimension_line"][0][1] == pytest.approx(0.31)
+
+    def test_dim_y_works_when_positive_track_moves_the_other_way(self, draft):
+        """The sign of TrackDistance differs from one dimension to the next."""
+        em, _doc, sheet = draft
+        original = sheet.Dimensions._record
+
+        def flipped(name, args, value):
+            result = original(name, args, value)
+            sheet.Dimensions.items[-1]._sign = -1.0
+            return result
+
+        sheet.Dimensions._record = flipped
+
+        em.add_dimension(0.05, 0.05, 0.15, 0.05, dim_y=0.20)
+
+        assert sheet.Dimensions.Item(1)._line_y() == pytest.approx(0.20)
+
+    def test_without_dim_x_or_dim_y_nothing_is_moved(self, draft):
+        em, _doc, sheet = draft
+
+        result = em.add_dimension(0.05, 0.05, 0.15, 0.05)
+
+        assert "placement" not in result
+        assert sheet.Dimensions.Item(1).TrackDistance == 0.0
+
+    def test_a_refused_call_leaves_no_empty_dimension(self, draft):
+        """Solid Edge adds a 0-value dimension, then raises (0x80040223)."""
+        em, _doc, sheet = draft
+
+        def add_then_raise(*args):
+            sheet.Dimensions.items.append(FakeDimension(sheet.Dimensions, 0.0))
+            raise Exception("0x80040223")
+
+        sheet.Dimensions.AddDistanceBetweenObjects = add_then_raise
+
+        result = em.add_dimension(0.05, 0.05, 0.15, 0.05)
+
+        assert "error" in result
+        assert sheet.Dimensions.Count == 0
+
+    def test_refuses_two_views(self, export_mgr):
+        em, doc = export_mgr
+        left = FakeView(origin=(0.1, 0.1), scale=1.0, lines=[FakeLine(0, -0.01, 0, 0.01)])
+        right = FakeView(origin=(0.3, 0.1), scale=1.0, lines=[FakeLine(0, -0.01, 0, 0.01)])
+        sheet = FakeSheet(lines=[], circles=[], arcs=[], views=[left, right])
+        doc.ActiveSheet = sheet
+
+        result = em.add_dimension(0.1, 0.1, 0.3, 0.1)
+
+        assert "error" in result
+        assert "different" in result["error"]
+        assert left.Sheet.Dimensions.calls == []
+        assert right.Sheet.Dimensions.calls == []
 
     def test_empty_sheet_reports_what_is_missing(self, export_mgr):
         em, doc = export_mgr
@@ -257,6 +431,23 @@ class TestAddRadialDimension:
         assert sheet.Dimensions.names() == ["AddRadius"]
         assert result["attached_to"]["kind"] == "circle"
 
+    def test_a_view_arc_is_dimensioned_on_the_sheet_by_reference(self, export_mgr):
+        """AddRadius on a DVArc2d raised 0x80040223 on the view's own
+        Dimensions and on the sheet's; on the sheet's with its Reference it
+        gave the R 3 of a plate corner (Solid Edge 2026)."""
+        em, doc = export_mgr
+        corner = FakeArc(0.02411, 0.02411, 0.003)
+        view = FakeView(origin=(0.17, 0.27), scale=3.0, arcs=[corner])
+        sheet = FakeSheet(lines=[], circles=[], arcs=[], views=[view])
+        doc.ActiveSheet = sheet
+
+        # Corner centre on the sheet, and a point 9 mm out at 45 degrees.
+        result = em.add_radial_dimension(0.24233, 0.34233, 0.248694, 0.348694)
+
+        assert result["status"] == "created"
+        assert sheet.Dimensions.calls == [("AddRadius", (corner.Reference,))]
+        assert view.Sheet.Dimensions.calls == []
+
     def test_falls_back_to_the_centre(self, draft):
         """A caller may know only where the curve is centred."""
         em, _doc, sheet = draft
@@ -298,6 +489,23 @@ class TestAddDiameterDimension:
         assert result["status"] == "created"
         assert result["value"] == 0.04
         assert sheet.Dimensions.names() == ["AddCircularDiameter"]
+
+    def test_picks_the_hole_not_the_countersink_round_it(self, export_mgr):
+        """At 3:1 a 5.5 mm hole is drawn 8.25 mm in radius. The radius used to
+        be compared in model units, so a click on the hole's ring measured
+        closer to the 10.4 mm countersink's 5.2 mm model radius."""
+        em, doc = export_mgr
+        hole = FakeCircle(0.0, 0.008875, 0.00275)
+        countersink = FakeCircle(0.0, 0.008875, 0.0052)
+        view = FakeView(origin=(0.17, 0.27), scale=3.0, circles=[countersink, hole])
+        sheet = FakeSheet(lines=[], circles=[], arcs=[], views=[view])
+        doc.ActiveSheet = sheet
+
+        # On the hole's ring as drawn: centre + 8.25 mm.
+        result = em.add_diameter_dimension(0.17, 0.296625, 0.17825, 0.296625)
+
+        assert sheet.Dimensions.calls == [("AddCircularDiameter", (hole.Reference,))]
+        assert result["attached_to"]["radius"] == 0.00275
 
     def test_arc_uses_the_radial_form(self, draft):
         em, _doc, sheet = draft
@@ -909,10 +1117,36 @@ class TestAddBalloon:
         result = em.add_balloon(0.1, 0.1, "1", 0.05, 0.05)
         assert result["status"] == "added"
         assert result["type"] == "balloon"
-        # Balloons.Add(x1, y1, z1) places the balloon; the leader is a vertex.
-        balloons.Add.assert_called_once_with(0.1, 0.1, 0)
-        balloon.AddVertex.assert_called_once_with(0.05, 0.05, 0)
+        # Balloons.Add takes the leader's first point (the arrow tip); the
+        # balloon is drawn at the last vertex. Verified on Solid Edge 2026.
+        balloons.Add.assert_called_once_with(0.05, 0.05, 0)
+        balloon.AddVertex.assert_called_once_with(0.1, 0.1, 0)
+        assert result["leader_tip"] == [0.05, 0.05]
         assert balloon.BalloonText == "1"
+
+    def test_draws_a_circle(self, export_mgr):
+        """The default template reads back igDimBalloonNone: text, no circle."""
+        from solidedge_mcp.backends.constants import DimBalloonTypeConstants
+
+        em, doc = export_mgr
+        balloon = MagicMock()
+        doc.ActiveSheet.Balloons.Add.return_value = balloon
+
+        em.add_balloon(0.1, 0.1, "2")
+
+        assert balloon.BalloonType == DimBalloonTypeConstants.igDimBalloonCircle
+
+    def test_without_leader_places_the_balloon_itself(self, export_mgr):
+        em, doc = export_mgr
+        balloon = MagicMock()
+        balloons = doc.ActiveSheet.Balloons
+        balloons.Add.return_value = balloon
+
+        result = em.add_balloon(0.2, 0.3, "3")
+
+        balloons.Add.assert_called_once_with(0.2, 0.3, 0)
+        balloon.AddVertex.assert_not_called()
+        assert "leader_tip" not in result
 
     def test_not_draft(self, export_mgr):
         em, doc = export_mgr

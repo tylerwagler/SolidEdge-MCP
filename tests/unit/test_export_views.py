@@ -283,11 +283,27 @@ class TestMoveDrawingView:
 
 
 class TestShowHiddenEdges:
-    """The view property that holds is Defaults_ShowHiddenEdges.
+    """The view property that reads back is Defaults_ShowHiddenEdges.
 
-    DrawingView.ShowHiddenEdges raises "can not be set", and
-    ModelMember.ShowHiddenEdges accepts the write then reads back unchanged.
+    DrawingView.ShowHiddenEdges raises "can not be set". Defaults_ alone drew
+    nothing on Solid Edge 2026; ModelMember.ShowHiddenEdges
+    written as well, then an Update, drew the hidden edges.
     """
+
+    def test_writes_every_model_member_then_updates(self, export_mgr):
+        em, doc = export_mgr
+        _sheet, view = one_view(doc)
+        first, second = MagicMock(), MagicMock()
+        members = MagicMock()
+        members.Count = 2
+        members.Item.side_effect = lambda i: [None, first, second][i]
+        view.ModelMembers = members
+
+        em.show_hidden_edges(0, True)
+
+        assert first.ShowHiddenEdges is True
+        assert second.ShowHiddenEdges is True
+        view.Update.assert_called_once_with()
 
     def test_show(self, export_mgr):
         em, doc = export_mgr
@@ -610,6 +626,7 @@ class TestShowTangentEdges:
         assert view.Defaults_ShowTangentEdges is False
 
     def test_does_not_write_to_the_model_member(self, export_mgr):
+        """Only hidden edges were checked live with the member write."""
         em, doc = export_mgr
         _sheet, view = one_view(doc)
         member = MagicMock()
