@@ -1,14 +1,17 @@
 """Annotation operations (dimensions, marks, symbols, text, leaders, balloons, 2D queries)."""
 
 import contextlib
+import math
+from collections.abc import Iterator
 from typing import Any
 
 from solidedge_mcp.backends.errors import error_result
 
 from ..comutil import com_get
+from ..constants import DimBalloonTypeConstants
 from ..logging import get_logger
 from ._base import NOT_A_DRAFT
-from ._locate import nearest_element, no_element_error
+from ._locate import dimension_space, nearest_element, no_element_error, same_space_error
 
 _logger = get_logger(__name__)
 
@@ -47,6 +50,124 @@ def _dimension_value(dimension: Any) -> float | None:
         except Exception:
             continue
     return None
+
+
+def _count(collection: Any) -> int:
+    return int(com_get(collection, "Count", 0) or 0)
+
+
+@contextlib.contextmanager
+def _no_orphans(dims: Any) -> Iterator[None]:
+    """Delete what a failed Dimensions.Add* left behind, then re-raise.
+
+    Verified on Solid Edge 2026: ``AddRadius`` on a ``DVArc2d`` raises
+    0x80040223 *after* adding a dimension of value 0 to the collection, so a
+    refused call still left an empty dimension on the drawing.
+    """
+    before = _count(dims)
+    try:
+        yield
+    except Exception:
+        for index in range(_count(dims), before, -1):
+            with contextlib.suppress(Exception):
+                dims.Item(index).Delete()
+        raise
+
+
+#: How far TrackDistance is nudged to learn which way it moves a dimension.
+_TRACK_PROBE = 0.005
+
+
+def _dimension_line(dimension: Any) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """The two ends of a dimension's line, in sheet coordinates.
+
+    ``GetKeyPoint(i)`` returns (x, y, z, flags, type); the dimension line ends
+    are the keypoints of type 1, the attach points type 2 (observed on Solid
+    Edge 2026). A centre-to-centre distance reports all its keypoints at
+    (0, 0), so a degenerate line is treated as unreadable.
+    """
+    ends: list[tuple[float, float]] = []
+    for index in range(int(com_get(dimension, "KeyPointCount", 0) or 0)):
+        try:
+            keypoint = dimension.GetKeyPoint(index)
+            if int(keypoint[4]) == 1:
+                ends.append((float(keypoint[0]), float(keypoint[1])))
+        except Exception:
+            continue
+    if len(ends) < 2:
+        return None
+    (ax, ay), (bx, by) = ends[0], ends[1]
+    if math.hypot(bx - ax, by - ay) < 1e-9:
+        return None
+    return ends[0], ends[1]
+
+
+def _place_dimension(dimension: Any, dim_x: float | None, dim_y: float | None) -> dict[str, Any]:
+    """Move a linear dimension so its line passes through (dim_x, dim_y).
+
+    ``TrackDistance`` is the only handle on where the line sits, and neither
+    its origin nor its sign is documented: it is measured from one of the
+    attach points, and a positive value moves the line left on one dimension
+    and right on another. So the effect is measured instead -- nudge it once,
+    see how far and which way the line moved, and solve for the value that
+    lands on the target. The move is linear on both sides of the geometry.
+
+    Returns what the caller should be told: where the line ended up, or why
+    it was left where Solid Edge put it.
+    """
+    start = float(dimension.TrackDistance)
+    line = _dimension_line(dimension)
+    if line is not None:
+        (ax, ay), (bx, by) = line
+        length = math.hypot(bx - ax, by - ay)
+        nx, ny = -(by - ay) / length, (bx - ax) / length
+        mid = ((ax + bx) / 2, (ay + by) / 2)
+        target = (
+            dim_x if dim_x is not None else mid[0],
+            dim_y if dim_y is not None else mid[1],
+        )
+        before = nx * mid[0] + ny * mid[1]
+        dimension.TrackDistance = start + _TRACK_PROBE
+        nudged = _dimension_line(dimension)
+        if nudged is None:
+            dimension.TrackDistance = start
+            return {"placed": False, "note": "The dimension line could not be read back."}
+        moved = nx * (nudged[0][0] + nudged[1][0]) / 2 + ny * (nudged[0][1] + nudged[1][1]) / 2
+        slope = (moved - before) / _TRACK_PROBE
+        if abs(slope) < 1e-6:
+            dimension.TrackDistance = start
+            return {"placed": False, "note": "TrackDistance does not move this dimension."}
+        goal = nx * target[0] + ny * target[1]
+        dimension.TrackDistance = start + (goal - before) / slope
+        final = _dimension_line(dimension)
+        if final is None:
+            return {"placed": True}
+        return {
+            "placed": True,
+            "dimension_line": [
+                [round(final[0][0], 6), round(final[0][1], 6)],
+                [round(final[1][0], 6), round(final[1][1], 6)],
+            ],
+        }
+
+    # No readable line (a centre-to-centre distance): follow the edge of the
+    # dimension's Range that the nudge moves -- the line and its text.
+    first = [float(value) for value in dimension.Range()]
+    dimension.TrackDistance = start + _TRACK_PROBE
+    second = [float(value) for value in dimension.Range()]
+    changes = [second[i] - first[i] for i in range(4)]
+    edge = max(range(4), key=lambda i: abs(changes[i]))
+    slope = changes[edge] / _TRACK_PROBE
+    wanted = (dim_x, dim_y)[edge % 2]
+    if wanted is None or abs(slope) < 1e-6:
+        dimension.TrackDistance = start
+        axis = "dim_x" if edge % 2 == 0 else "dim_y"
+        return {
+            "placed": False,
+            "note": f"This dimension moves along {'x' if edge % 2 == 0 else 'y'}; give {axis}.",
+        }
+    dimension.TrackDistance = start + (wanted - first[edge]) / slope
+    return {"placed": True, "range": [round(float(v), 6) for v in dimension.Range()]}
 
 
 class AnnotationsMixin:
@@ -173,9 +294,18 @@ class AnnotationsMixin:
     # =================================================================
 
     def _distance_between_points(
-        self, x1: float, y1: float, x2: float, y2: float
+        self,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        dim_x: float | None = None,
+        dim_y: float | None = None,
     ) -> dict[str, Any]:
-        """Dimension the distance between two points, via the elements at them."""
+        """Dimension the distance between two points, via the elements at them.
+
+        With dim_x/dim_y the dimension line is then moved through that point.
+        """
         try:
             doc = self.doc_manager.get_active_document()
             err = self._require_draft(doc)
@@ -189,21 +319,38 @@ class AnnotationsMixin:
             second = nearest_element(sheet, x2, y2)
             if second is None:
                 return no_element_error(x2, y2, "element to dimension to")
+            mixed = same_space_error(first, second)
+            if mixed:
+                return mixed
 
             # keyPoint=True snaps each end to the element keypoint nearest the
-            # coordinate, which makes this a true point-to-point distance.
-            value = sheet.Dimensions.AddDistanceBetweenObjects(
-                first.obj, x1, y1, 0.0, True, second.obj, x2, y2, 0.0, True
-            )
+            # coordinate, which makes this a true point-to-point distance. The
+            # coordinates stay in sheet space; view geometry goes in as its
+            # Reference (see _locate.dimension_space).
+            dims, obj1 = dimension_space(sheet, first)
+            _dims, obj2 = dimension_space(sheet, second)
+            with _no_orphans(dims):
+                value = dims.AddDistanceBetweenObjects(
+                    obj1, x1, y1, 0.0, True, obj2, x2, y2, 0.0, True
+                )
 
-            return {
+            result: dict[str, Any] = {
                 "status": "created",
                 "type": "distance_dimension",
                 "point1": [x1, y1],
                 "point2": [x2, y2],
                 "value": _dimension_value(value),
+                "placed_on": first.source,
                 "attached_to": [first.describe(), second.describe()],
             }
+            if dim_x is not None or dim_y is not None:
+                # The dimension exists by now; a failed move must not report
+                # it as never created.
+                try:
+                    result["placement"] = _place_dimension(dims.Item(_count(dims)), dim_x, dim_y)
+                except Exception as e:
+                    result["placement"] = {"placed": False, "note": str(e)}
+            return result
         except Exception as e:
             return error_result(e)
 
@@ -234,15 +381,23 @@ class AnnotationsMixin:
                     "point2": [x3, y3],
                 }
 
-            value = sheet.Dimensions.AddAngleBetweenObjects(
-                first.obj, x1, y1, 0.0, False, second.obj, x3, y3, 0.0, False
-            )
+            mixed = same_space_error(first, second)
+            if mixed:
+                return mixed
+
+            dims, obj1 = dimension_space(sheet, first)
+            _dims, obj2 = dimension_space(sheet, second)
+            with _no_orphans(dims):
+                value = dims.AddAngleBetweenObjects(
+                    obj1, x1, y1, 0.0, False, obj2, x3, y3, 0.0, False
+                )
 
             return {
                 "status": "created",
                 "type": "angular_dimension",
                 "vertex": [x2, y2],
                 "value_radians": _dimension_value(value),
+                "placed_on": first.source,
                 "attached_to": [first.describe(), second.describe()],
             }
         except Exception as e:
@@ -273,14 +428,15 @@ class AnnotationsMixin:
             if hit is None:
                 return no_element_error(point_x, point_y, "circle or arc")
 
-            dims = sheet.Dimensions
-            if want == "radius":
-                value = dims.AddRadius(hit.obj)
-            elif hit.kind == "circle":
-                value = dims.AddCircularDiameter(hit.obj)
-            else:
-                # An arc has no full circle to place a diameter across.
-                value = dims.AddRadialDiameter(hit.obj)
+            dims, obj = dimension_space(sheet, hit)
+            with _no_orphans(dims):
+                if want == "radius":
+                    value = dims.AddRadius(obj)
+                elif hit.kind == "circle":
+                    value = dims.AddCircularDiameter(obj)
+                else:
+                    # An arc has no full circle to place a diameter across.
+                    value = dims.AddRadialDiameter(obj)
 
             return {
                 "status": "created",
@@ -288,6 +444,7 @@ class AnnotationsMixin:
                 "center": [center_x, center_y],
                 "point": [point_x, point_y],
                 "value": _dimension_value(value),
+                "placed_on": hit.source,
                 "attached_to": hit.describe(),
             }
         except Exception as e:
@@ -318,14 +475,16 @@ class AnnotationsMixin:
             y1: First point Y, in meters of sheet space.
             x2: Second point X, in meters of sheet space.
             y2: Second point Y, in meters of sheet space.
-            dim_x: Ignored. Solid Edge places the dimension text itself.
-            dim_y: Ignored.
+            dim_x: Optional sheet X the dimension line should pass through.
+            dim_y: Optional sheet Y the dimension line should pass through.
+                Give the one across the line (dim_y for a horizontal
+                dimension); the line is moved there through TrackDistance.
 
         Returns:
-            Dict with status, the measured value and what each end attached to.
+            Dict with status, the measured value, what each end attached to,
+            and with dim_x/dim_y a ``placement`` saying where the line went.
         """
-        del dim_x, dim_y
-        return self._distance_between_points(x1, y1, x2, y2)
+        return self._distance_between_points(x1, y1, x2, y2, dim_x, dim_y)
 
     def add_balloon(
         self,
@@ -339,6 +498,13 @@ class AnnotationsMixin:
         Add a balloon annotation to the active draft sheet.
 
         Balloons are circular annotations typically used for BOM item numbers.
+
+        ``Balloons.Add(x, y, z)`` takes the *first* point of the balloon, which
+        is where the leader arrow sits; each ``AddVertex`` extends the leader
+        and the balloon is drawn at the last one. Verified against Solid Edge
+        2026: adding at the balloon position and then a vertex at the arrow
+        tip put the number on the part and the arrow out in space. So with a
+        leader the arrow tip goes in first and the balloon last.
 
         Args:
             x: Balloon center X (meters)
@@ -361,20 +527,31 @@ class AnnotationsMixin:
 
             balloons = sheet.Balloons
 
-            # Balloons.Add(x1, y1, z1) places the balloon; it takes three
-            # arguments, not the six of Leaders.Add. Extra leader vertices go on
-            # afterwards via Balloon.AddVertex(x, y, z).
-            balloon = balloons.Add(x, y, 0)
+            has_leader = leader_x is not None and leader_y is not None
+            if has_leader:
+                balloon = balloons.Add(leader_x, leader_y, 0)
+                balloon.AddVertex(x, y, 0)
+            else:
+                balloon = balloons.Add(x, y, 0)
 
-            if leader_x is not None and leader_y is not None:
-                with contextlib.suppress(Exception):
-                    balloon.AddVertex(leader_x, leader_y, 0)
+            # The default template reads back igDimBalloonNone: the number is
+            # drawn with no circle, which is not a balloon.
+            balloon.BalloonType = DimBalloonTypeConstants.igDimBalloonCircle
 
             if text:
                 with contextlib.suppress(Exception):
                     balloon.BalloonText = text
 
-            return {"status": "added", "type": "balloon", "position": [x, y], "text": text}
+            result: dict[str, Any] = {
+                "status": "added",
+                "type": "balloon",
+                "position": [x, y],
+                "text": text,
+                "balloon_type": com_get(balloon, "BalloonType"),
+            }
+            if has_leader:
+                result["leader_tip"] = [leader_x, leader_y]
+            return result
         except Exception as e:
             return error_result(e)
 
@@ -566,20 +743,26 @@ class AnnotationsMixin:
             if point_hit is None:
                 return no_element_error(point_x, point_y, "element to measure to")
 
-            dims = sheet.Dimensions
-            dims.AddCoordinateOrigin(origin_hit.obj, origin_x, origin_y, 0.0, True)
-            value = dims.AddCoordinate(
-                origin_hit.obj,
-                origin_x,
-                origin_y,
-                0.0,
-                True,
-                point_hit.obj,
-                point_x,
-                point_y,
-                0.0,
-                True,
-            )
+            mixed = same_space_error(origin_hit, point_hit)
+            if mixed:
+                return mixed
+
+            dims, origin_obj = dimension_space(sheet, origin_hit)
+            _dims, point_obj = dimension_space(sheet, point_hit)
+            with _no_orphans(dims):
+                dims.AddCoordinateOrigin(origin_obj, origin_x, origin_y, 0.0, True)
+                value = dims.AddCoordinate(
+                    origin_obj,
+                    origin_x,
+                    origin_y,
+                    0.0,
+                    True,
+                    point_obj,
+                    point_x,
+                    point_y,
+                    0.0,
+                    True,
+                )
 
             return {
                 "status": "created",

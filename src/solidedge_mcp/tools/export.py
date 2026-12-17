@@ -329,12 +329,15 @@ def add_dimension_annotation(
     The sheet needs geometry near the point: draft 2D geometry, or a drawing
     view of a model. The result reports what each end attached to.
 
-    dimension: (x1,y1)-(x2,y2), a point-to-point distance.
+    dimension: (x1,y1)-(x2,y2), a point-to-point distance. Optional dim_x/dim_y:
+        sheet point the dimension line is moved through (dim_y for a
+        horizontal dimension, dim_x for a vertical one); without them the
+        line sits where the points are. Put it outside the view.
     angular_dimension: a point on each of two lines, (x1,y1) and (x3,y3);
         (x2,y2) is the vertex, recorded but derived by Solid Edge.
     radial_dimension/diameter_dimension: center_x/y + point_x/y on the curve.
     ordinate_dimension: origin_x/y + point_x/y.
-    dim_x/dim_y are ignored; Solid Edge places the dimension text itself.
+    dim_x/dim_y are ignored by every type but dimension.
     """
     match type:
         case "dimension":
@@ -920,13 +923,16 @@ def create_table(
 ) -> dict[str, Any]:
     """Create a table on the active draft sheet.
 
-    parts_list: placed at x,y (meters); auto_balloon also balloons the views.
+    parts_list: placed at x,y (meters), built from the 0-based view_index;
+    auto_balloon balloons that view (only the parts visible in it).
     bend: 0-based view_index of a flat-pattern view + optional saved_settings
     name (needs a sheet metal model).
     """
     match type:
         case "parts_list":
-            return export_manager.create_parts_list(auto_balloon=auto_balloon, x=x, y=y)
+            return export_manager.create_parts_list(
+                auto_balloon=auto_balloon, x=x, y=y, view_index=view_index
+            )
         case "bend":
             return export_manager.create_bend_table(
                 view_index=view_index, saved_settings=saved_settings, auto_balloon=auto_balloon

@@ -174,8 +174,25 @@ class ViewsMixin:
         except Exception as e:
             return error_result(e)
 
-    def _set_edge_display(self, view_index: int, prop: str, show: bool, key: str) -> dict[str, Any]:
-        """Set one edge-display property on a view and confirm it took."""
+    def _set_edge_display(
+        self,
+        view_index: int,
+        prop: str,
+        show: bool,
+        key: str,
+        members_too: bool = False,
+    ) -> dict[str, Any]:
+        """Set one edge-display property on a view and confirm it took.
+
+        The view's ``Defaults_*`` property is the one that reads back, but on
+        its own it may change nothing already drawn. Verified on Solid Edge
+        2026: after ``Defaults_ShowHiddenEdges = True`` and an
+        Update, a side view still had 13 lines and no hidden edges; writing
+        ``ShowHiddenEdges`` on its ``ModelMembers`` and updating again drew
+        them (30 lines). The member reads back False even then, so the view's
+        own property stays the confirmation. ``members_too`` asks for that
+        member write; only hidden edges have been checked live with it.
+        """
         try:
             dvs = self._get_drawing_views()
 
@@ -184,6 +201,11 @@ class ViewsMixin:
 
             view = dvs.Item(view_index + 1)
             setattr(view, prop, show)
+            if members_too:
+                members = com_get(view, "ModelMembers")
+                member_prop = prop.removeprefix("Defaults_")
+                for index in range(1, int(com_get(members, "Count", 0) or 0) + 1):
+                    setattr(members.Item(index), member_prop, show)
             with contextlib.suppress(Exception):
                 view.Update()
 
@@ -244,10 +266,11 @@ class ViewsMixin:
         """Toggle hidden edge display on a drawing view.
 
         ``DrawingView.ShowHiddenEdges`` does not exist and raises "can not be
-        set". ``ModelMember.ShowHiddenEdges`` does exist, accepts the write,
-        and then reads back unchanged, so routing it there would look like
-        success and do nothing. ``DrawingView.Defaults_ShowHiddenEdges`` is the
-        one that takes and survives an Update. Verified on Solid Edge 2026.
+        set". ``DrawingView.Defaults_ShowHiddenEdges`` is the one that reads
+        back, but alone it drew nothing. Writing
+        ``ModelMember.ShowHiddenEdges`` as well, then updating, drew the
+        hidden edges, although the member still reads back False. Both are
+        written; the view's property confirms.
 
         Args:
             view_index: 0-based index of the view.
@@ -257,7 +280,7 @@ class ViewsMixin:
             Dict with status and the value the view reports afterwards.
         """
         return self._set_edge_display(
-            view_index, "Defaults_ShowHiddenEdges", show, "show_hidden_edges"
+            view_index, "Defaults_ShowHiddenEdges", show, "show_hidden_edges", members_too=True
         )
 
     def set_drawing_view_display_mode(self, view_index: int, mode: str) -> dict[str, Any]:

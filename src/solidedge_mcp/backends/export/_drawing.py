@@ -251,17 +251,11 @@ class DrawingMixin:
 
             model_link = doc.ModelLinks.Item(1)
 
-            # View orientation constants
-            view_orient_map = {
-                "Front": 5,
-                "Back": 8,
-                "Top": 6,
-                "Bottom": 9,
-                "Right": 7,
-                "Left": 10,
-                "Isometric": 12,
-                "Iso": 12,
-            }
+            # This used to carry its own table (Front=5, Top=6, Iso=12) from
+            # before ViewOrientationConstants was checked: Front=5 is
+            # igBottomView, so on Solid Edge 2026 an assembly "Front" came out
+            # as a bottom view, "Top" as a back view and "Left" as a pictorial.
+            view_orient_map = VIEW_ORIENTATIONS
 
             orient = view_orient_map.get(orientation)
             if orient is None:
@@ -294,7 +288,11 @@ class DrawingMixin:
 
     @verifies_collection_growth("PartsLists")
     def create_parts_list(
-        self, auto_balloon: bool = True, x: float = 0.15, y: float = 0.25
+        self,
+        auto_balloon: bool = True,
+        x: float = 0.15,
+        y: float = 0.25,
+        view_index: int = 0,
     ) -> dict[str, Any]:
         """
         Create a parts list (BOM table) on the active draft sheet.
@@ -302,11 +300,19 @@ class DrawingMixin:
         Requires the active document to be a Draft with at least one drawing view.
         Uses PartsLists.Add(DrawingView, SavedSettings, AutoBalloon, CreatePartsList).
 
+        The view matters twice: it is what the list is read from, and with
+        auto_balloon it is the view that gets the balloons. Solid Edge only
+        balloons the parts that are visible there, so a face view that hides
+        the lid and the screws numbers neither. This always took the first
+        view, whatever the caller asked.
+
         Args:
             auto_balloon: Whether to auto-generate balloon callouts
             x: Table X position on sheet, in meters, applied with
                 PartsList.SetOrigin after the table is added
             y: Table Y position on sheet, in meters
+            view_index: 0-based drawing view the list is built from and
+                ballooned on
 
         Returns:
             Dict with status
@@ -331,8 +337,15 @@ class DrawingMixin:
                 dvs = dyn.Dispatch(dvs._oleobj_)
             if dvs.Count == 0:
                 return {"error": "No drawing views on active sheet. Add a view first."}
+            if not 0 <= view_index < dvs.Count:
+                return {
+                    "error": (
+                        f"view_index {view_index} is out of range: the sheet has "
+                        f"{dvs.Count} drawing view(s), 0-based."
+                    )
+                }
 
-            dv = dvs.Item(1)
+            dv = dvs.Item(view_index + 1)
 
             # PartsLists is on DraftDocument, not on Sheet; the sheet
             # lookup could only ever return None.
@@ -360,6 +373,7 @@ class DrawingMixin:
             return {
                 "status": "created",
                 "auto_balloon": auto_balloon,
+                "view_index": view_index,
                 "position": [x, y] if placed else None,
                 "positioned": placed,
                 "total_parts_lists": parts_lists.Count,
@@ -406,16 +420,7 @@ class DrawingMixin:
 
             model_link = doc.ModelLinks.Item(1)
 
-            view_orient_map = {
-                "Front": 5,
-                "Back": 8,
-                "Top": 6,
-                "Bottom": 9,
-                "Right": 7,
-                "Left": 10,
-                "Isometric": 12,
-                "Iso": 12,
-            }
+            view_orient_map = VIEW_ORIENTATIONS
 
             orient = view_orient_map.get(orientation)
             if orient is None:
@@ -502,16 +507,7 @@ class DrawingMixin:
 
             model_link = doc.ModelLinks.Item(1)
 
-            view_orient_map = {
-                "Front": 5,
-                "Back": 8,
-                "Top": 6,
-                "Bottom": 9,
-                "Right": 7,
-                "Left": 10,
-                "Isometric": 12,
-                "Iso": 12,
-            }
+            view_orient_map = VIEW_ORIENTATIONS
 
             orient = view_orient_map.get(orientation)
             if orient is None:
@@ -741,8 +737,11 @@ class DrawingMixin:
         """
         Get all dimensions on the active draft sheet.
 
-        Iterates sheet.Dimensions collection and collects type, value, and
-        position where available.
+        Iterates sheet.Dimensions and then each drawing view's own
+        ``Sheet.Dimensions``, which holds dimensions placed inside the view
+        (this server put them there before 14/12/2026, and a sheet-only read
+        reported 0 on a drawing carrying eleven). Those entries carry
+        ``view_index``.
 
         Returns:
             Dict with count and list of dimension info dicts
@@ -753,18 +752,26 @@ class DrawingMixin:
             if err:
                 return err
             sheet = doc.ActiveSheet
-            dims = sheet.Dimensions
-            items = []
-            for i in range(1, dims.Count + 1):
-                dim = dims.Item(i)
-                info: dict[str, Any] = {"index": i - 1}
-                with contextlib.suppress(Exception):
-                    info["type"] = dim.Type
-                with contextlib.suppress(Exception):
-                    info["value"] = dim.Value
-                with contextlib.suppress(Exception):
-                    info["name"] = dim.Name
-                items.append(info)
+            sources: list[tuple[Any, int | None]] = [(sheet.Dimensions, None)]
+            views = com_get(sheet, "DrawingViews")
+            for v in range(1, int(com_get(views, "Count", 0) or 0) + 1):
+                view_dims = com_get(com_get(views.Item(v), "Sheet"), "Dimensions")
+                if view_dims is not None:
+                    sources.append((view_dims, v - 1))
+            items: list[dict[str, Any]] = []
+            for dims, view_index in sources:
+                for i in range(1, int(com_get(dims, "Count", 0) or 0) + 1):
+                    dim = dims.Item(i)
+                    info: dict[str, Any] = {"index": len(items)}
+                    if view_index is not None:
+                        info["view_index"] = view_index
+                    with contextlib.suppress(Exception):
+                        info["type"] = dim.Type
+                    with contextlib.suppress(Exception):
+                        info["value"] = dim.Value
+                    with contextlib.suppress(Exception):
+                        info["name"] = dim.Name
+                    items.append(info)
             return {"count": len(items), "dimensions": items}
         except Exception as e:
             return error_result(e)

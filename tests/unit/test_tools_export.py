@@ -549,6 +549,13 @@ class TestCreateTable:
         getattr(mock_export, method).assert_called_once()
         assert result == {"status": "ok"}
 
+    def test_parts_list_passes_view_index(self, mock_export, mock_view):
+        mock_export.create_parts_list.return_value = {"status": "created"}
+        create_table(type="parts_list", view_index=2, x=0.3, y=0.1, auto_balloon=False)
+        mock_export.create_parts_list.assert_called_once_with(
+            auto_balloon=False, x=0.3, y=0.1, view_index=2
+        )
+
     def test_unknown(self, mock_export, mock_view):
         result = create_table(type="bogus")
         assert "error" in result
